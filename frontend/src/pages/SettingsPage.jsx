@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Save, Download, Upload, Cpu, KeyRound, Activity, CheckCircle2, Wifi, RefreshCw } from "lucide-react";
+import { Save, Download, Upload, Cpu, Activity, CheckCircle2, Wifi, RefreshCw } from "lucide-react";
 import { api } from "../api/client";
 
-export default function SettingsPage({ notify, onSettingsChanged }) {
+export default function SettingsPage({ notify, onSettingsChanged, user }) {
   const [data, setData] = useState(null);
   const [provider, setProvider] = useState("mock");
   const [model, setModel] = useState("openai/gpt-oss-120b");
@@ -13,17 +13,6 @@ export default function SettingsPage({ notify, onSettingsChanged }) {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
-
-  // Auth demo state
-  const [email, setEmail] = useState("organizer@eventscribe.local");
-  const [password, setPassword] = useState("demo1234");
-  const [user, setUser] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("es_user") || "null");
-    } catch {
-      return null;
-    }
-  });
 
   const restoreRef = useRef(null);
 
@@ -90,19 +79,6 @@ export default function SettingsPage({ notify, onSettingsChanged }) {
       notify(err.message, "error");
     } finally {
       setTesting(false);
-    }
-  };
-
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    try {
-      const res = await api.login(email, password);
-      localStorage.setItem("es_token", res.access_token);
-      localStorage.setItem("es_user", JSON.stringify(res.user));
-      setUser(res.user);
-      notify(`Signed in as ${res.user.name} (${res.user.role}).`);
-    } catch (err) {
-      notify(err.message, "error");
     }
   };
 
@@ -293,22 +269,13 @@ export default function SettingsPage({ notify, onSettingsChanged }) {
             </div>
           </div>
 
-          <form className="card" onSubmit={handleLogin}>
-            <div className="card-header">
-              <h3 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <KeyRound size={16} /> Role Session (JWT Auth)
-              </h3>
-              {user && <span className="badge badge-success">{user.role}: {user.name}</span>}
-            </div>
-            <div className="grid-2">
-              <input className="input" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" />
-              <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" />
-            </div>
-            <div style={{ marginTop: 10, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Demo: organizer@eventscribe.local / demo1234</span>
-              <button type="submit" className="btn btn-secondary btn-sm">Sign In</button>
-            </div>
-          </form>
+          <div className="card">
+            <h3 className="card-title" style={{ marginBottom: 8 }}>Account</h3>
+            <p style={{ margin: 0, fontSize: 13, color: "var(--text-secondary)" }}>
+              Signed in as {user?.name} ({user?.email}). Profile and password changes are on the Profile page.
+              {user?.role !== "admin" ? " Full database backup stays with the administrator account." : ""}
+            </p>
+          </div>
         </div>
       </div>
     </div>

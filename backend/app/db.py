@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS events (
     branding_json TEXT NOT NULL DEFAULT '{}',
     analytics_json TEXT NOT NULL DEFAULT '{}',
     is_demo INTEGER NOT NULL DEFAULT 0,
+    owner_user_id TEXT DEFAULT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -153,6 +154,21 @@ CREATE TABLE IF NOT EXISTS templates (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS template_favorites (
+    user_id TEXT NOT NULL,
+    template_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, template_id)
+);
+
+CREATE TABLE IF NOT EXISTS template_selections (
+    user_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    template_id TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, event_id)
+);
+
 CREATE TABLE IF NOT EXISTS reports (
     id TEXT PRIMARY KEY,
     event_id TEXT NOT NULL,
@@ -224,6 +240,18 @@ def init_db() -> None:
     settings.charts_dir
     with db_session() as conn:
         conn.executescript(SCHEMA_SQL)
+        event_cols = {row[1] for row in conn.execute("PRAGMA table_info(events)").fetchall()}
+        if "owner_user_id" not in event_cols:
+            conn.execute("ALTER TABLE events ADD COLUMN owner_user_id TEXT")
+        template_cols = {row[1] for row in conn.execute("PRAGMA table_info(templates)").fetchall()}
+        for column, declaration in (
+            ("owner_user_id", "TEXT"),
+            ("source_kind", "TEXT DEFAULT 'standard'"),
+            ("layout_json", "TEXT DEFAULT '{}'"),
+            ("sample_json", "TEXT DEFAULT '{}'"),
+        ):
+            if column not in template_cols:
+                conn.execute(f"ALTER TABLE templates ADD COLUMN {column} {declaration}")
         # Ensure default app settings exist
         defaults = {
             "llm_provider": settings.llm_provider,

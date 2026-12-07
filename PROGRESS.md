@@ -20,3 +20,9 @@
   - Added clean numbered citations (`[1]`, `[2]`, `[3]`) and a consolidated **Source References** section at the end of HTML/PDF/DOCX/React previews (`report_formatter.py`)
   - Added safe Markdown rendering (bold, italic, headings, lists, tables) across React preview, A4 HTML, Chromium/ReportLab PDF, and DOCX
   - Centered A4 HTML preview (`@media screen` 210mm sheet on `#e2e8f0` backdrop) in `html_renderer.py`
+- [x] Authentication, workspaces, templates, formatting, and export fixes:
+  - Email and password sign-in, sign-up, logout, session restore, and public/private route separation
+  - Per-user event, document, and report authorization
+  - Smart Template Studio with 15 standard templates, college upload, and custom templates
+  - Report Editor content editing and Format Studio, with template layout applied at generation
+  - PDF, DOCX, and HTML export fixes for alignment, page borders, and content width

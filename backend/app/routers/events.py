@@ -2,11 +2,13 @@ import json
 import shutil
 import uuid
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from ..config import settings
 from ..db import db_session, parse_json_col, row_to_dict, utcnow_iso
 from ..models import EventCreate, EventUpdate
+from ..services.access import can_access_owner, require_event
+from ..services.security import get_current_user
 from ..services.seed import seed_demo_data
 from ..services.verify_service import compute_readiness_and_missing
 
@@ -21,22 +23,35 @@ def _hydrate_event(row: dict) -> dict:
 
 
 @router.get("")
-def list_events():
+def list_events(user: dict = Depends(get_current_user)):
     with db_session() as conn:
-        rows = conn.execute(
-            """
-            SELECT e.*,
-                   (SELECT COUNT(*) FROM documents d WHERE d.event_id = e.id AND d.is_duplicate = 0) AS doc_count,
-                   (SELECT COUNT(*) FROM reports r WHERE r.event_id = e.id) AS report_count
-            FROM events e
-            ORDER BY e.updated_at DESC
-            """
-        ).fetchall()
-    return {"events": [_hydrate_event(dict(r)) for r in rows]}
+        if user.get("role") == "admin":
+            rows = conn.execute(
+                """
+                SELECT e.*,
+                       (SELECT COUNT(*) FROM documents d WHERE d.event_id = e.id AND d.is_duplicate = 0) AS doc_count,
+                       (SELECT COUNT(*) FROM reports r WHERE r.event_id = e.id) AS report_count
+                FROM events e
+                ORDER BY e.updated_at DESC
+                """
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT e.*,
+                       (SELECT COUNT(*) FROM documents d WHERE d.event_id = e.id AND d.is_duplicate = 0) AS doc_count,
+                       (SELECT COUNT(*) FROM reports r WHERE r.event_id = e.id) AS report_count
+                FROM events e
+                WHERE e.owner_user_id = ?
+                ORDER BY e.updated_at DESC
+                """,
+                (user["id"],),
+            ).fetchall()
+    return {"events": [_hydrate_event(dict(r)) for r in rows if can_access_owner(dict(r).get("owner_user_id"), user)]}
 
 
 @router.post("")
-def create_event(payload: EventCreate):
+def create_event(payload: EventCreate, user: dict = Depends(get_current_user)):
     event_id = str(uuid.uuid4())
     now = utcnow_iso()
     with db_session() as conn:
@@ -44,8 +59,8 @@ def create_event(payload: EventCreate):
             """
             INSERT INTO events (id, title, category, department, institution, event_date, end_date, venue, mode,
                                 organizer_name, coordinator_email, target_audience, objectives, description,
-                                status, readiness_score, branding_json, analytics_json, is_demo, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 0, ?, '{}', 0, ?, ?)
+                                status, readiness_score, branding_json, analytics_json, is_demo, owner_user_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 0, ?, '{}', 0, ?, ?, ?)
             """,
             (
                 event_id,
@@ -63,22 +78,27 @@ def create_event(payload: EventCreate):
                 payload.objectives,
                 payload.description,
                 payload.branding.model_dump_json(),
+                user["id"],
                 now,
                 now,
             ),
         )
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(events)").fetchall()}
+        if "owner_id" in cols:
+            conn.execute("UPDATE events SET owner_id = ? WHERE id = ?", (user["id"], event_id))
     compute_readiness_and_missing(event_id)
-    return get_event(event_id)
+    return get_event(event_id, user)
 
 
 @router.post("/seed-demo")
-def trigger_demo_seed():
-    res = seed_demo_data(force=True)
-    return {"seeded": True, **res}
+def trigger_demo_seed(user: dict = Depends(get_current_user)):
+    res = seed_demo_data(force=True, owner_user_id=user["id"])
+    return {"seeded": True, **(res or {})}
 
 
 @router.get("/{event_id}")
-def get_event(event_id: str):
+def get_event(event_id: str, user: dict = Depends(get_current_user)):
+    require_event(event_id, user)
     with db_session() as conn:
         row = row_to_dict(conn.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone())
         if not row:
@@ -100,7 +120,8 @@ def get_event(event_id: str):
 
 
 @router.put("/{event_id}")
-def update_event(event_id: str, payload: EventUpdate):
+def update_event(event_id: str, payload: EventUpdate, user: dict = Depends(get_current_user)):
+    require_event(event_id, user)
     with db_session() as conn:
         existing = row_to_dict(conn.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone())
         if not existing:
@@ -119,11 +140,12 @@ def update_event(event_id: str, payload: EventUpdate):
             conn.execute(f"UPDATE events SET {cols} WHERE id = ?", vals)
 
     compute_readiness_and_missing(event_id)
-    return get_event(event_id)
+    return get_event(event_id, user)
 
 
 @router.delete("/{event_id}")
-def delete_event(event_id: str):
+def delete_event(event_id: str, user: dict = Depends(get_current_user)):
+    require_event(event_id, user)
     with db_session() as conn:
         existing = row_to_dict(conn.execute("SELECT id FROM events WHERE id = ?", (event_id,)).fetchone())
         if not existing:

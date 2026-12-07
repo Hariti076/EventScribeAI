@@ -2,16 +2,17 @@ import json
 from pathlib import Path
 import uuid
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 import imagehash
 
 from ..config import settings
 from ..db import db_session, parse_json_col, row_to_dict, utcnow_iso
+from ..services.access import require_chunk, require_document, require_event
 from ..services.analytics_service import compute_event_analytics
 from ..services.classifier import classify_document, extract_facts_from_text
 from ..services.parser import SUPPORTED_IMAGE_EXTS, SUPPORTED_TEXT_EXTS, extract_document_content
-from ..services.security import mask_sensitive_text
+from ..services.security import get_current_user, mask_sensitive_text
 from ..services.verify_service import compute_readiness_and_missing, detect_contradictions
 from ..services.embedder import embedder
 from ..services.vector_store import vector_store
@@ -20,7 +21,8 @@ router = APIRouter(prefix="/api/documents", tags=["documents"])
 
 
 @router.get("/event/{event_id}")
-def list_event_documents(event_id: str):
+def list_event_documents(event_id: str, user: dict = Depends(get_current_user)):
+    require_event(event_id, user)
     with db_session() as conn:
         rows = [
             dict(r)
@@ -38,7 +40,8 @@ def list_event_documents(event_id: str):
 
 
 @router.post("/upload/{event_id}")
-async def upload_documents(event_id: str, files: list[UploadFile] = File(...)):
+async def upload_documents(event_id: str, files: list[UploadFile] = File(...), user: dict = Depends(get_current_user)):
+    require_event(event_id, user)
     with db_session() as conn:
         if not conn.execute("SELECT id FROM events WHERE id = ?", (event_id,)).fetchone():
             raise HTTPException(status_code=404, detail="Event not found")
@@ -186,13 +189,15 @@ async def upload_documents(event_id: str, files: list[UploadFile] = File(...)):
 
 
 @router.get("/search/{event_id}")
-def rag_search(event_id: str, q: str = Query(..., min_length=2), top_k: int = 6, section_id: str | None = None):
+def rag_search(event_id: str, q: str = Query(..., min_length=2), top_k: int = 6, section_id: str | None = None, user: dict = Depends(get_current_user)):
+    require_event(event_id, user)
     results = vector_store.search(event_id, q, top_k=top_k, section_id=section_id)
     return {"query": q, "embedding_mode": embedder.mode, "results": results}
 
 
 @router.get("/chunk/{chunk_id}")
-def get_chunk(chunk_id: str):
+def get_chunk(chunk_id: str, user: dict = Depends(get_current_user)):
+    require_chunk(chunk_id, user)
     with db_session() as conn:
         row = row_to_dict(
             conn.execute(
@@ -211,7 +216,8 @@ def get_chunk(chunk_id: str):
 
 
 @router.delete("/{doc_id}")
-def delete_document(doc_id: str):
+def delete_document(doc_id: str, user: dict = Depends(get_current_user)):
+    require_document(doc_id, user)
     with db_session() as conn:
         doc = row_to_dict(conn.execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone())
         if not doc:
@@ -233,7 +239,8 @@ class DocCategoryUpdate(BaseModel):
 
 
 @router.patch("/{doc_id}/category")
-def update_document_category(doc_id: str, payload: DocCategoryUpdate):
+def update_document_category(doc_id: str, payload: DocCategoryUpdate, user: dict = Depends(get_current_user)):
+    require_document(doc_id, user)
     allowed = {"brochure_brief", "attendance", "feedback", "schedule", "speaker_bio", "certificate_list", "photo", "general"}
     cat = payload.doc_category.strip().lower()
     if cat not in allowed:
@@ -262,7 +269,8 @@ def update_document_category(doc_id: str, payload: DocCategoryUpdate):
 
 
 @router.post("/reprocess/{event_id}")
-def reprocess_event_documents(event_id: str):
+def reprocess_event_documents(event_id: str, user: dict = Depends(get_current_user)):
+    require_event(event_id, user)
     """Re-runs classification, fact extraction, FAISS indexing, analytics, and verification for an event."""
     with db_session() as conn:
         if not conn.execute("SELECT id FROM events WHERE id = ?", (event_id,)).fetchone():

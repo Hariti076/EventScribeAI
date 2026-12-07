@@ -3,7 +3,7 @@ import uuid
 from typing import Any
 
 from ..db import db_session, parse_json_col, row_to_dict, utcnow_iso
-from ..models import BrandingConfig, EvidenceRef, ReportDocumentModel, ReportSectionBlock
+from ..models import BrandingConfig, DocumentFormat, EvidenceRef, ReportDocumentModel, ReportSectionBlock
 from .analytics_service import compute_event_analytics
 from .classifier import normalize_date_str
 from .llm_provider import MOCK_WATERMARK, get_active_llm_provider
@@ -150,10 +150,31 @@ def _build_section_extras(
             rows.append(["Common Feedback Themes", ", ".join(f"{t['theme']} ({t['mentions']})" for t in themes[:5])])
         table_data = {"headers": ["Feedback Metric", "Computed Result"], "rows": rows}
         chart_path = charts.get("feedback_chart")
-    elif sec_id == "conclusion" and photo_paths:
+    elif sec_id in {"conclusion", "photos"} and photo_paths:
         image_paths = photo_paths[:4]
 
     return table_data, chart_path, image_paths
+
+
+def _apply_template_layout(doc_model: ReportDocumentModel, layout: dict[str, Any]) -> None:
+    """Copy supported template formatting onto a newly generated report."""
+    if not layout:
+        return
+    current = doc_model.document_format.model_dump()
+    for key, value in layout.items():
+        if key in current and value is not None:
+            current[key] = value
+    if doc_model.branding.institution_name:
+        current["header_institution"] = doc_model.branding.institution_name
+    if layout.get("font_family"):
+        doc_model.branding.font_family = str(layout["font_family"])
+    if layout.get("accent_color"):
+        doc_model.branding.primary_color = str(layout["accent_color"])
+        doc_model.branding.accent_color = str(layout["accent_color"])
+    if layout.get("include_signatures") is False:
+        doc_model.branding.signature_left_label = ""
+        doc_model.branding.signature_right_label = ""
+    doc_model.document_format = DocumentFormat(**current)
 
 
 def generate_full_report(
@@ -193,6 +214,8 @@ def generate_full_report(
         if not sections_spec:
             sections_spec = [{"id": "overview", "title": "Executive Summary", "query": "overview objective outcomes attendance feedback"}]
 
+    layout = parse_json_col(tpl.get("layout_json"), {})
+    photo_placement = (layout or {}).get("photo_placement") or "end"
     photo_paths = [f"uploads/{event_id}/{d['filename']}" for d in docs if d["doc_category"] == "photo"]
     # Resolve actual relative photo filenames stored on disk
     photo_rel_paths = []
@@ -238,7 +261,12 @@ def generate_full_report(
             )
             for r in retrieved
         ]
-        table_data, chart_path, img_paths = _build_section_extras(spec["id"], analytics, photo_rel_paths)
+        extra_key = spec.get("extras") or ""
+        if extra_key in {"", "none"} and spec["id"] in {"schedule", "attendance", "feedback", "conclusion"}:
+            extra_key = spec["id"]
+        if photo_placement == "none" and extra_key in {"photos", "conclusion"}:
+            extra_key = ""
+        table_data, chart_path, img_paths = _build_section_extras(extra_key, analytics, photo_rel_paths)
         sec_missing = [p for p in missing_placeholders if p in content_text]
         sections_out.append(
             ReportSectionBlock(
@@ -278,6 +306,7 @@ def generate_full_report(
         sources_appendix=sources_appendix,
         missing_fields=missing_placeholders,
     )
+    _apply_template_layout(doc_model, layout)
 
     now = utcnow_iso()
     report_title = f"{event['title']} ({'Executive Summary' if deliverable_type == 'executive_summary' else tpl['name']})"
@@ -325,6 +354,7 @@ def regenerate_report_section(
     section_id: str,
     writing_style: str | None = None,
     instruction: str = "",
+    preview: bool = False,
 ) -> dict[str, Any]:
     with db_session() as conn:
         rep = row_to_dict(conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone())
@@ -360,9 +390,7 @@ def regenerate_report_section(
         custom_instructions=instruction,
     )
 
-    target_sec.content = gen["content"]
-    target_sec.word_count = len(gen["content"].split())
-    target_sec.evidence_refs = [
+    preview_refs = [
         EvidenceRef(
             chunk_id=r["id"],
             document_id=r["document_id"],
@@ -372,6 +400,19 @@ def regenerate_report_section(
         )
         for r in retrieved
     ]
+    if preview:
+        return {
+            "section_id": section_id,
+            "content": gen["content"],
+            "evidence_refs": [ref.model_dump() for ref in preview_refs],
+            "is_mock": provider.is_mock,
+            "model": gen["model"],
+        }
+
+    target_sec.content = gen["content"]
+    target_sec.word_count = len(gen["content"].split())
+    target_sec.evidence_refs = preview_refs
+    target_sec.needs_reverify = False
 
     if provider.is_mock:
         doc_model.mock_banner = MOCK_WATERMARK
@@ -431,7 +472,11 @@ def get_report_by_id(report_id: str) -> dict[str, Any]:
                 (report_id,),
             ).fetchall()
         ]
-    rep["document_model"] = parse_json_col(rep.pop("document_model_json"), {})
+    raw_model = parse_json_col(rep.pop("document_model_json"), {})
+    try:
+        rep["document_model"] = ReportDocumentModel(**raw_model).model_dump()
+    except Exception:
+        rep["document_model"] = raw_model
     rep["missing_fields"] = parse_json_col(rep.pop("missing_fields_json"), [])
     rep["is_mock"] = bool(rep["is_mock"])
     rep["versions"] = versions

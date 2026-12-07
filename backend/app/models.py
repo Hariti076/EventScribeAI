@@ -24,6 +24,13 @@ class UserRegister(BaseModel):
 class UserLogin(BaseModel):
     email: str
     password: str
+    remember: bool = False
+
+
+class ProfileUpdate(BaseModel):
+    name: str | None = None
+    current_password: str | None = None
+    new_password: str | None = None
 
 
 class BrandingConfig(BaseModel):
@@ -104,6 +111,7 @@ class SectionRegenerateRequest(BaseModel):
     section_id: str
     writing_style: WritingStyle | None = None
     instruction: str = ""
+    preview: bool = False
 
 
 class EvidenceRef(BaseModel):
@@ -124,6 +132,42 @@ class ReportSectionBlock(BaseModel):
     chart_path: str | None = None
     image_paths: list[str] = Field(default_factory=list)
     word_count: int = 0
+    optional: bool = False
+    align: str | None = None
+    needs_reverify: bool = False
+
+
+class DocumentFormat(BaseModel):
+    """Document-wide layout. Missing on older reports, so every field has a default."""
+
+    theme: str = "institutional"
+    font_family: str = "Times New Roman"
+    font_size_pt: float = 12
+    text_color: str = "#1e293b"
+    body_align: str = "justify"
+    line_spacing: float = 1.15
+    space_after_pt: float = 8
+    page_size: str = "A4"
+    orientation: str = "portrait"
+    margin_top_in: float = 1
+    margin_bottom_in: float = 1
+    margin_left_in: float = 1
+    margin_right_in: float = 1
+    border: str = "none"
+    border_color: str = "#1E3A5F"
+    border_width_pt: float = 1.25
+    border_line: str = "solid"
+    accent_color: str = "#1E3A5F"
+    heading1_size_pt: float = 16
+    heading2_size_pt: float = 13
+    title_size_pt: float = 18
+    title_align: str = "center"
+    header_institution: str = ""
+    header_department: str = ""
+    header_text: str = ""
+    footer_text: str = ""
+    show_page_numbers: bool = True
+    page_number_align: str = "center"
 
 
 class ReportDocumentModel(BaseModel):
@@ -139,6 +183,7 @@ class ReportDocumentModel(BaseModel):
     branding: BrandingConfig = Field(default_factory=BrandingConfig)
     sources_appendix: list[dict[str, str]] = Field(default_factory=list)
     missing_fields: list[str] = Field(default_factory=list)
+    document_format: DocumentFormat = Field(default_factory=DocumentFormat)
 
 
 class ReportSaveRequest(BaseModel):
@@ -159,6 +204,30 @@ class SettingsUpdate(BaseModel):
     footer_text: str | None = None
     primary_color: str | None = None
     accent_color: str | None = None
+
+
+class TemplateSectionWrite(BaseModel):
+    id: str = ""
+    title: str
+    query: str = ""
+    extras: str = "none"
+
+
+class TemplateWriteRequest(BaseModel):
+    name: str
+    description: str = ""
+    categories: list[str] = Field(default_factory=lambda: ["workshop"])
+    writing_style: str = "academic"
+    default_length: str = "standard"
+    sections: list[TemplateSectionWrite] = Field(default_factory=list)
+    layout: dict[str, Any] = Field(default_factory=dict)
+    template_type: str = "custom"
+    source_kind: Literal["custom", "college"] = "custom"
+
+
+class TemplateSelectRequest(BaseModel):
+    event_id: str
+    template_id: str
 
 
 class ProviderTestRequest(BaseModel):

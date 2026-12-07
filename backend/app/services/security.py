@@ -25,8 +25,9 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: str, email: str, role: str, name: str) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expire_minutes)
+def create_access_token(user_id: str, email: str, role: str, name: str, remember: bool = False) -> str:
+    minutes = 60 * 24 * 14 if remember else min(settings.jwt_expire_minutes, 60 * 12)
+    expire = datetime.now(timezone.utc) + timedelta(minutes=minutes)
     payload = {
         "sub": user_id,
         "email": email,
@@ -49,10 +50,17 @@ def decode_access_token(token: str) -> dict[str, Any]:
 
 def get_optional_user(
     creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     if creds is None:
-        return {"sub": "demo-organizer", "email": "organizer@eventscribe.local", "role": "organizer", "name": "Demo Organizer"}
+        return None
     return decode_access_token(creds.credentials)
+
+
+def validate_new_password(password: str) -> None:
+    if len(password) < 8 or len(password) > 128:
+        raise HTTPException(status_code=400, detail="Password must be 8 to 128 characters")
+    if not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
+        raise HTTPException(status_code=400, detail="Password must include a letter and a number")
 
 
 def get_current_user(

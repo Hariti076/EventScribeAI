@@ -8,6 +8,8 @@ import {
   Settings,
   FileText,
   Home,
+  LogOut,
+  UserRound,
 } from "lucide-react";
 
 const NAV_LINKS = [
@@ -19,7 +21,7 @@ const NAV_LINKS = [
   { to: "/settings", label: "Settings & Usage", icon: Settings },
 ];
 
-export default function Sidebar({ open, onClose }) {
+export default function Sidebar({ open, onClose, user, onLogout }) {
   return (
     <aside className={`sidebar ${open ? "open" : ""}`}>
       <div className="sidebar-brand">
@@ -50,9 +52,24 @@ export default function Sidebar({ open, onClose }) {
         })}
       </nav>
 
+      <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+        <NavLink to="/profile" onClick={onClose} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}>
+          <UserRound size={17} />
+          <span>{user?.name || "Profile"}</span>
+        </NavLink>
+        <button
+          type="button"
+          className="nav-item"
+          onClick={() => {
+            onClose?.();
+            onLogout?.();
+          }}
+        >
+          <LogOut size={17} />
+          <span>Log out</span>
+        </button>
       <div
         style={{
-          marginTop: "auto",
           padding: "12px",
           borderRadius: 8,
           background: "rgba(255,255,255,0.06)",
@@ -64,6 +81,7 @@ export default function Sidebar({ open, onClose }) {
           No-Fabrication Guarantee
         </div>
         Python computes stats; RAG grounds every paragraph in your uploaded files.
+      </div>
       </div>
     </aside>
   );

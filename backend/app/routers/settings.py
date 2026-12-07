@@ -1,16 +1,17 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from ..config import settings
 from ..db import db_session, utcnow_iso
 from ..models import ProviderTestRequest, SettingsUpdate
 from ..services.embedder import embedder
+from ..services.security import get_current_user
 from ..services.llm_provider import check_ollama_status, fetch_groq_models, test_provider_connection
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 
 @router.get("")
-def get_settings():
+def get_settings(user: dict = Depends(get_current_user)):
     with db_session() as conn:
         rows = conn.execute("SELECT key, value FROM app_settings").fetchall()
         s_map = {r["key"]: r["value"] for r in rows}
@@ -68,7 +69,7 @@ def get_settings():
 
 
 @router.get("/groq-models")
-def get_groq_models():
+def get_groq_models(user: dict = Depends(get_current_user)):
     with db_session() as conn:
         row = conn.execute("SELECT value FROM app_settings WHERE key = 'groq_api_key'").fetchone()
     raw_key = ((row["value"] if row else "") or settings.groq_api_key).strip()
@@ -77,12 +78,12 @@ def get_groq_models():
 
 
 @router.get("/ollama-status")
-def get_ollama_status(base_url: str | None = None):
+def get_ollama_status(base_url: str | None = None, user: dict = Depends(get_current_user)):
     return check_ollama_status(base_url)
 
 
 @router.post("/test-connection")
-def test_connection(payload: ProviderTestRequest):
+def test_connection(payload: ProviderTestRequest, user: dict = Depends(get_current_user)):
     return test_provider_connection(
         provider=payload.provider,
         groq_api_key=payload.groq_api_key,
@@ -93,7 +94,7 @@ def test_connection(payload: ProviderTestRequest):
 
 
 @router.put("")
-def update_settings(payload: SettingsUpdate):
+def update_settings(payload: SettingsUpdate, user: dict = Depends(get_current_user)):
     now = utcnow_iso()
     updates = payload.model_dump(exclude_unset=True)
     with db_session() as conn:

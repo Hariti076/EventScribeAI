@@ -19,6 +19,12 @@ def client(tmp_path_factory):
     settings.data_dir = str(tmp)
     settings.sqlite_path = str(tmp / "test.db")
     with TestClient(app) as c:
+        login = c.post(
+            "/api/auth/login",
+            json={"email": "organizer@eventscribe.local", "password": "demo1234", "remember": True},
+        )
+        assert login.status_code == 200, login.text
+        c.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
         yield c
 
 
@@ -106,8 +112,10 @@ def test_full_workflow_create_upload_verify_generate_edit_export(client: TestCli
     tpl_res = client.get(f"/api/templates/recommend/{event_id}")
     assert tpl_res.status_code == 200
     templates = tpl_res.json()["templates"]
-    assert len(templates) == 4
+    assert len(templates) >= 15
     top_tpl = templates[0]
+    assert "recommendation_score" not in top_tpl
+    assert top_tpl["recommendation_reasons"]
 
     # 5. Generate Report (Mock Mode)
     gen_res = client.post(
@@ -150,6 +158,7 @@ def test_full_workflow_create_upload_verify_generate_edit_export(client: TestCli
     assert html_res.status_code == 200
     assert "National Seminar on Edge AI" in html_res.text
     assert "width: 210mm;" in html_res.text
+    assert "Times New Roman" in html_res.text
     assert "Source References" in html_res.text
     assert "Grounded Sources:" not in html_res.text
     assert "Verification Center]" not in html_res.text
@@ -290,3 +299,116 @@ def test_workshop_classification_contradictions_feedback_and_no_prompt_echo(clie
     groq_no_key = client.post("/api/settings/test-connection", json={"provider": "groq"})
     assert groq_no_key.status_code == 200
     assert groq_no_key.json()["ok"] is False
+
+
+def test_registration_login_and_workspace_isolation(client: TestClient):
+    me = client.get("/api/auth/me")
+    assert me.status_code == 200
+    assert me.json()["user"]["email"] == "organizer@eventscribe.local"
+
+    organizer_events = client.get("/api/events")
+    assert organizer_events.status_code == 200
+    owned = organizer_events.json()["events"]
+    assert owned
+    demo_id = owned[0]["id"]
+
+    weak = client.post(
+        "/api/auth/register",
+        json={"email": "weak@example.com", "name": "Weak User", "password": "short"},
+    )
+    assert weak.status_code == 400
+
+    reg = client.post(
+        "/api/auth/register",
+        json={"email": "new.organizer@example.com", "name": "New Organizer", "password": "Report123", "role": "admin"},
+    )
+    assert reg.status_code == 200
+    assert reg.json()["user"]["role"] == "organizer"
+    token = reg.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    duplicate = client.post(
+        "/api/auth/register",
+        json={"email": "new.organizer@example.com", "name": "New Organizer", "password": "Report123"},
+    )
+    assert duplicate.status_code == 409
+
+    visible = client.get("/api/events", headers=headers)
+    assert visible.status_code == 200
+    assert visible.json()["events"] == []
+    hidden = client.get(f"/api/events/{demo_id}", headers=headers)
+    assert hidden.status_code == 404
+    hidden_reports = client.get("/api/reports", headers=headers)
+    assert hidden_reports.status_code == 200
+    assert hidden_reports.json()["reports"] == []
+
+    with TestClient(app) as anon:
+        assert anon.get("/api/events").status_code == 401
+        assert anon.get("/api/health").status_code == 200
+
+
+def test_template_catalog_college_upload_and_owner_privacy(client: TestClient):
+    import io
+
+    from docx import Document
+
+    listed = client.get("/api/templates")
+    assert listed.status_code == 200
+    names = {item["name"] for item in listed.json()["templates"]}
+    assert "Hands-on Lab Report" in names
+    assert "Accreditation Evidence Report" in names
+    assert "Minimal Professional Report" in names
+
+    events = client.get("/api/events").json()["events"]
+    event_id = events[0]["id"]
+    before = client.get(f"/api/documents/event/{event_id}").json()["documents"]
+
+    document = Document()
+    document.add_heading("Laboratory Procedure", level=1)
+    document.add_paragraph("Secret speaker count 42 on 1 January 1999 must not be stored")
+    document.add_heading("Observations", level=1)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    extracted = client.post(
+        "/api/templates/extract",
+        files={"file": ("college_template.docx", buffer.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+    )
+    assert extracted.status_code == 200, extracted.text
+    draft = extracted.json()["draft"]
+    titles = [heading["title"] for heading in draft["headings"]]
+    assert "Laboratory Procedure" in titles
+    assert "1999" not in extracted.text
+    assert "Secret speaker" not in extracted.text
+    after = client.get(f"/api/documents/event/{event_id}").json()["documents"]
+    assert len(after) == len(before)
+
+    saved = client.post(
+        "/api/templates",
+        json={
+            "name": "Phase2 College Outline",
+            "description": "Saved structure only",
+            "categories": ["workshop"],
+            "writing_style": "academic",
+            "default_length": "standard",
+            "sections": [
+                {"id": "procedure", "title": "Laboratory Procedure", "query": "procedure", "extras": "none"},
+                {"id": "observations", "title": "Observations", "query": "observations", "extras": "schedule"},
+            ],
+            "layout": {"font_family": "Calibri", "font_size_pt": 12, "body_align": "left"},
+            "template_type": "college",
+            "source_kind": "college",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    template_id = saved.json()["template"]["id"]
+
+    other = client.post(
+        "/api/auth/register",
+        json={"email": "phase2.reader@example.com", "name": "Phase Two", "password": "Report123"},
+    )
+    assert other.status_code == 200
+    headers = {"Authorization": f"Bearer {other.json()['access_token']}"}
+    visible = client.get("/api/templates", headers=headers)
+    assert template_id not in {item["id"] for item in visible.json()["templates"]}
+    assert client.delete(f"/api/templates/{template_id}", headers=headers).status_code == 404
+    assert client.delete(f"/api/templates/{template_id}").status_code == 200

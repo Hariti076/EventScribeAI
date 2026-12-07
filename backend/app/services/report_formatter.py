@@ -109,6 +109,7 @@ def clean_report_text(text: str, name_to_num: dict[str, int], is_final: bool = T
 def _inline_md_to_html(escaped_line: str) -> str:
     """Converts **bold**, *italic*, `code`, and [1] citations on already HTML-escaped text."""
     s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped_line)
+    s = re.sub(r"__(.+?)__", r"<u>\1</u>", s)
     s = re.sub(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)", r"<em>\1</em>", s)
     s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
     s = re.sub(r"\[(\d+)\]", r'<sup class="cite-ref">[\1]</sup>', s)
@@ -295,9 +296,9 @@ def parse_markdown_blocks(text: str) -> list[dict[str, Any]]:
 
 
 def tokenize_inline_markdown(text: str) -> list[tuple[str, str]]:
-    """Splits a text string into [('normal'|'bold'|'italic'|'code', segment), ...] for DOCX runs."""
+    """Splits a text string into [('normal'|'bold'|'italic'|'underline'|'code', segment), ...] for DOCX runs."""
     tokens: list[tuple[str, str]] = []
-    pattern = re.compile(r"(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)")
+    pattern = re.compile(r"(\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|`[^`]+`)")
     pos = 0
     for m in pattern.finditer(text):
         if m.start() > pos:
@@ -305,6 +306,8 @@ def tokenize_inline_markdown(text: str) -> list[tuple[str, str]]:
         tok = m.group(0)
         if tok.startswith("**") and tok.endswith("**"):
             tokens.append(("bold", tok[2:-2]))
+        elif tok.startswith("__") and tok.endswith("__"):
+            tokens.append(("underline", tok[2:-2]))
         elif tok.startswith("*") and tok.endswith("*"):
             tokens.append(("italic", tok[1:-1]))
         elif tok.startswith("`") and tok.endswith("`"):

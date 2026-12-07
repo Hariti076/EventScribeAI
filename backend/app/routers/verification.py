@@ -1,16 +1,19 @@
 import uuid
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from ..db import db_session, parse_json_col, row_to_dict, utcnow_iso
 from ..models import ContradictionResolve, FactCreate, FactUpdate
+from ..services.access import require_contradiction, require_event, require_fact
+from ..services.security import get_current_user
 from ..services.verify_service import compute_readiness_and_missing, detect_contradictions
 
 router = APIRouter(prefix="/api/verification", tags=["verification"])
 
 
 @router.get("/{event_id}")
-def get_verification_state(event_id: str):
+def get_verification_state(event_id: str, user: dict = Depends(get_current_user)):
+    require_event(event_id, user)
     with db_session() as conn:
         if not conn.execute("SELECT id FROM events WHERE id = ?", (event_id,)).fetchone():
             raise HTTPException(status_code=404, detail="Event not found")
@@ -46,7 +49,8 @@ def get_verification_state(event_id: str):
 
 
 @router.post("/{event_id}/facts")
-def add_verified_fact(event_id: str, payload: FactCreate):
+def add_verified_fact(event_id: str, payload: FactCreate, user: dict = Depends(get_current_user)):
+    require_event(event_id, user)
     with db_session() as conn:
         if not conn.execute("SELECT id FROM events WHERE id = ?", (event_id,)).fetchone():
             raise HTTPException(status_code=404, detail="Event not found")
@@ -63,11 +67,12 @@ def add_verified_fact(event_id: str, payload: FactCreate):
         # Sync key fields onto event row if empty
         if payload.field_key in {"event_date", "venue", "organizer_name", "objectives"}:
             conn.execute(f"UPDATE events SET {payload.field_key} = ?, updated_at = ? WHERE id = ?", (payload.value.strip(), now, event_id))
-    return get_verification_state(event_id)
+    return get_verification_state(event_id, user)
 
 
 @router.put("/facts/{fact_id}")
-def update_fact(fact_id: str, payload: FactUpdate):
+def update_fact(fact_id: str, payload: FactUpdate, user: dict = Depends(get_current_user)):
+    fact_row = require_fact(fact_id, user)
     with db_session() as conn:
         fact = row_to_dict(conn.execute("SELECT * FROM facts WHERE id = ?", (fact_id,)).fetchone())
         if not fact:
@@ -82,11 +87,12 @@ def update_fact(fact_id: str, payload: FactUpdate):
                 f"UPDATE events SET {fact['field_key']} = ?, updated_at = ? WHERE id = ?",
                 (payload.value.strip(), now, fact["event_id"]),
             )
-    return get_verification_state(fact["event_id"])
+    return get_verification_state(fact["event_id"], user)
 
 
 @router.post("/contradictions/{contradiction_id}/resolve")
-def resolve_contradiction(contradiction_id: str, payload: ContradictionResolve):
+def resolve_contradiction(contradiction_id: str, payload: ContradictionResolve, user: dict = Depends(get_current_user)):
+    require_contradiction(contradiction_id, user)
     with db_session() as conn:
         c = row_to_dict(conn.execute("SELECT * FROM contradictions WHERE id = ?", (contradiction_id,)).fetchone())
         if not c:
@@ -101,4 +107,4 @@ def resolve_contradiction(contradiction_id: str, payload: ContradictionResolve):
                 f"UPDATE events SET {c['field_key']} = ?, updated_at = ? WHERE id = ?",
                 (payload.resolved_value.strip(), now, c["event_id"]),
             )
-    return get_verification_state(c["event_id"])
+    return get_verification_state(c["event_id"], user)

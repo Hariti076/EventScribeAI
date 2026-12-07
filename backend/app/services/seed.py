@@ -14,7 +14,33 @@ from .verify_service import compute_readiness_and_missing, detect_contradictions
 from .vector_store import vector_store
 
 
-def seed_demo_data(force: bool = False) -> dict[str, str] | None:
+def assign_unowned_events() -> None:
+    """Keeps older owner_id values, then gives still-unowned events to the original organizer."""
+    with db_session() as conn:
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(events)").fetchall()}
+        if "owner_id" in cols:
+            conn.execute(
+                """
+                UPDATE events
+                SET owner_user_id = owner_id
+                WHERE owner_id IS NOT NULL AND trim(owner_id) != ''
+                  AND (owner_user_id IS NULL OR trim(owner_user_id) = '' OR owner_user_id != owner_id)
+                """
+            )
+        org = conn.execute("SELECT id FROM users WHERE email = ?", ("organizer@eventscribe.local",)).fetchone()
+        if not org:
+            return
+        conn.execute(
+            "UPDATE events SET owner_user_id = ? WHERE owner_user_id IS NULL OR trim(owner_user_id) = ''",
+            (org["id"],),
+        )
+        if "owner_id" in cols:
+            conn.execute(
+                "UPDATE events SET owner_id = owner_user_id WHERE owner_user_id IS NOT NULL AND (owner_id IS NULL OR trim(owner_id) = '')",
+            )
+
+
+def seed_demo_data(force: bool = False, owner_user_id: str | None = None) -> dict[str, str] | None:
     """Seeds default Organizer/Admin accounts and one complete synthetic Workshop event on first launch."""
     now = utcnow_iso()
     with db_session() as conn:
@@ -118,12 +144,16 @@ def seed_demo_data(force: bool = False) -> dict[str, str] | None:
     }
 
     with db_session() as conn:
+        owner = owner_user_id
+        if not owner:
+            org = conn.execute("SELECT id FROM users WHERE email = ?", ("organizer@eventscribe.local",)).fetchone()
+            owner = org["id"] if org else None
         conn.execute(
             """
             INSERT INTO events (id, title, category, department, institution, event_date, end_date, venue, mode,
                                 organizer_name, coordinator_email, target_audience, objectives, description,
-                                status, readiness_score, branding_json, analytics_json, is_demo, created_at, updated_at)
-            VALUES (?, ?, 'workshop', ?, ?, '2026-10-15', '2026-10-16', ?, 'Offline', ?, ?, ?, ?, ?, 'ready', 0, ?, '{}', 1, ?, ?)
+                                status, readiness_score, branding_json, analytics_json, is_demo, owner_user_id, created_at, updated_at)
+            VALUES (?, ?, 'workshop', ?, ?, '2026-10-15', '2026-10-16', ?, 'Offline', ?, ?, ?, ?, ?, 'ready', 0, ?, '{}', 1, ?, ?, ?)
             """,
             (
                 event_id,
@@ -137,10 +167,14 @@ def seed_demo_data(force: bool = False) -> dict[str, str] | None:
                 "Equip students with practical skills in vector embeddings, FAISS retrieval, and verifiable document intelligence.",
                 "Two-day intensive workshop combining lectures and lab implementation with live participant datasets.",
                 json.dumps(branding),
+                owner,
                 now,
                 now,
             ),
         )
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(events)").fetchall()}
+        if owner and "owner_id" in cols:
+            conn.execute("UPDATE events SET owner_id = ? WHERE id = ?", (owner, event_id))
 
     for fpath in [brief_path, schedule_path, attendance_path, feedback_path, photo_path]:
         _ingest_seeded_file(event_id, fpath)

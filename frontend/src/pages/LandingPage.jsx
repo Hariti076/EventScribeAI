@@ -43,7 +43,7 @@ const PILLARS = [
   },
 ];
 
-export default function LandingPage() {
+export default function LandingPage({ authed = false }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 28 }}>
       <section
@@ -81,14 +81,14 @@ export default function LandingPage() {
         </p>
 
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 6 }}>
-          <Link to="/dashboard" className="btn btn-primary">
-            Open Dashboard <ArrowRight size={16} />
+          <Link to={authed ? "/dashboard" : "/signin"} className="btn btn-primary">
+            {authed ? "Open Dashboard" : "Sign in"} <ArrowRight size={16} />
           </Link>
-          <Link to="/events/new" className="btn btn-secondary">
-            Create New Event Report
+          <Link to={authed ? "/events/new" : "/signup"} className="btn btn-secondary">
+            {authed ? "Create New Event Report" : "Create an account"}
           </Link>
-          <Link to="/templates" className="btn btn-secondary">
-            Explore Template Studio
+          <Link to={authed ? "/templates" : "/signin"} className="btn btn-secondary">
+            {authed ? "Explore Template Studio" : "Sign in to continue"}
           </Link>
         </div>
       </section>

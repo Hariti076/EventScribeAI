@@ -1,42 +1,53 @@
 import uuid
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 
 from ..db import db_session, parse_json_col, row_to_dict, utcnow_iso
 from ..models import ReportDocumentModel, ReportGenerateRequest, ReportSaveRequest, SectionRegenerateRequest
+from ..services.access import require_event, require_report
 from ..services.html_renderer import render_report_html
 from ..services.report_generator import generate_full_report, get_report_by_id, regenerate_report_section
+from ..services.security import get_current_user
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 
 @router.get("")
-def list_reports(event_id: str | None = None):
+def list_reports(event_id: str | None = None, user: dict = Depends(get_current_user)):
     with db_session() as conn:
+        if user.get("role") == "admin":
+            owner_sql = ""
+            params: list = []
+        else:
+            owner_sql = " AND e.owner_user_id = ?"
+            params = [user["id"]]
         if event_id:
+            require_event(event_id, user)
             rows = conn.execute(
-                """
+                f"""
                 SELECT r.id, r.event_id, r.template_id, r.title, r.category, r.writing_style, r.report_length,
                        r.deliverable_type, r.provider_used, r.model_used, r.is_mock, r.status, r.readiness_snapshot,
                        r.current_version, r.created_at, r.updated_at, e.title AS event_title
                 FROM reports r
                 JOIN events e ON e.id = r.event_id
-                WHERE r.event_id = ?
+                WHERE r.event_id = ?{owner_sql}
                 ORDER BY r.updated_at DESC
                 """,
-                (event_id,),
+                (event_id, *params),
             ).fetchall()
         else:
             rows = conn.execute(
-                """
+                f"""
                 SELECT r.id, r.event_id, r.template_id, r.title, r.category, r.writing_style, r.report_length,
                        r.deliverable_type, r.provider_used, r.model_used, r.is_mock, r.status, r.readiness_snapshot,
                        r.current_version, r.created_at, r.updated_at, e.title AS event_title
                 FROM reports r
                 JOIN events e ON e.id = r.event_id
+                WHERE 1 = 1{owner_sql}
                 ORDER BY r.updated_at DESC
-                """
+                """,
+                params,
             ).fetchall()
     res = []
     for r in rows:
@@ -47,7 +58,8 @@ def list_reports(event_id: str | None = None):
 
 
 @router.post("/generate")
-def generate_report(payload: ReportGenerateRequest):
+def generate_report(payload: ReportGenerateRequest, user: dict = Depends(get_current_user)):
+    require_event(payload.event_id, user)
     try:
         report = generate_full_report(
             event_id=payload.event_id,
@@ -65,7 +77,8 @@ def generate_report(payload: ReportGenerateRequest):
 
 
 @router.get("/{report_id}")
-def get_report(report_id: str):
+def get_report(report_id: str, user: dict = Depends(get_current_user)):
+    require_report(report_id, user)
     try:
         return {"report": get_report_by_id(report_id)}
     except ValueError as exc:
@@ -73,7 +86,8 @@ def get_report(report_id: str):
 
 
 @router.get("/{report_id}/preview-html", response_class=HTMLResponse)
-def preview_report_html(report_id: str, audit: bool = False):
+def preview_report_html(report_id: str, audit: bool = False, user: dict = Depends(get_current_user)):
+    require_report(report_id, user)
     try:
         rep = get_report_by_id(report_id)
         model = ReportDocumentModel(**rep["document_model"])
@@ -90,7 +104,8 @@ def preview_report_html(report_id: str, audit: bool = False):
 
 
 @router.put("/{report_id}")
-def save_report(report_id: str, payload: ReportSaveRequest):
+def save_report(report_id: str, payload: ReportSaveRequest, user: dict = Depends(get_current_user)):
+    require_report(report_id, user)
     with db_session() as conn:
         existing = row_to_dict(conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone())
         if not existing:
@@ -124,14 +139,18 @@ def save_report(report_id: str, payload: ReportSaveRequest):
 
 
 @router.post("/{report_id}/regenerate-section")
-def regenerate_section(report_id: str, payload: SectionRegenerateRequest):
+def regenerate_section(report_id: str, payload: SectionRegenerateRequest, user: dict = Depends(get_current_user)):
+    require_report(report_id, user)
     try:
         rep = regenerate_report_section(
             report_id=report_id,
             section_id=payload.section_id,
             writing_style=payload.writing_style,
             instruction=payload.instruction,
+            preview=payload.preview,
         )
+        if payload.preview:
+            return {"preview": rep}
         return {"report": rep}
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -140,7 +159,8 @@ def regenerate_section(report_id: str, payload: SectionRegenerateRequest):
 
 
 @router.post("/{report_id}/restore-version/{version_number}")
-def restore_version(report_id: str, version_number: int):
+def restore_version(report_id: str, version_number: int, user: dict = Depends(get_current_user)):
+    require_report(report_id, user)
     with db_session() as conn:
         ver = row_to_dict(
             conn.execute(
@@ -168,7 +188,8 @@ def restore_version(report_id: str, version_number: int):
 
 
 @router.delete("/{report_id}")
-def delete_report(report_id: str):
+def delete_report(report_id: str, user: dict = Depends(get_current_user)):
+    require_report(report_id, user)
     with db_session() as conn:
         if not conn.execute("SELECT id FROM reports WHERE id = ?", (report_id,)).fetchone():
             raise HTTPException(status_code=404, detail="Report not found")

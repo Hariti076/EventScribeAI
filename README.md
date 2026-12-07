@@ -9,7 +9,8 @@ EventScribe AI turns event briefs, schedules, attendance sheets, feedback survey
 - **RAG & Embeddings:** Per-event **FAISS** (`faiss-cpu`) rebuilt from SQLite chunks + `sentence-transformers/all-MiniLM-L6-v2`
 - **Analytics & Charts:** `pandas`, `vaderSentiment`, `matplotlib`, `imagehash`
 - **LLM Integration:** `LLMProvider` interface supporting **GroqCloud API** (`https://api.groq.com/openai/v1`, default `openai/gpt-oss-120b`, dynamic model discovery, PII masking, rate-limit backoff, token/cost logging), **Ollama Local AI** (`llama3.2:latest`), and free deterministic **Mock Mode** (stamped `MOCK OUTPUT – NOT AI GENERATED`)
-- **Exports:** `python-docx` (DOCX), `ReportLab` (PDF), Complete Documentation ZIP, and Workspace Backup/Restore ZIP
+- **Exports:** `python-docx` (DOCX), HTML report rendering with Playwright/Edge PDF and a ReportLab fallback, Complete Documentation ZIP, and admin-only Workspace Backup/Restore ZIP
+- **Templates:** 15 standard templates, college DOCX/PDF/HTML/TXT upload, and custom template creation. Selected template sections and layout are copied into the report format at generation time. Format Studio edits persist without regenerating the report text.
 
 ## Local Installation & Execution
 
@@ -25,7 +26,7 @@ cd backend
 python -m pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
-On first startup, EventScribe AI automatically initializes SQLite, seeds 4 built-in report templates, and loads a synthetic sample workshop event so you can test the full workflow immediately.
+On first startup, EventScribe AI initializes SQLite, seeds 15 standard report templates, and loads a synthetic sample workshop for the local organizer account. Sign in is required. Each account sees only its own events, documents, and reports. Public pages are the landing page, Sign In, and Sign Up. College template uploads and custom templates stay with the account that created them.
 
 ### 3. Frontend Setup (React + Vite)
 Open a second terminal:

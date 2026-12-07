@@ -27,6 +27,26 @@ textarea {
   font-family: inherit;
 }
 
+.public-shell {
+  min-height: 100vh;
+  background: var(--bg-app);
+}
+
+.public-bar {
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-light);
+}
+
+.auth-card {
+  max-width: 460px;
+  margin: 24px auto;
+}
+
 .app-shell {
   display: flex;
   min-height: 100vh;
@@ -84,6 +104,15 @@ textarea {
   flex-direction: column;
   gap: 4px;
   flex: 1;
+}
+
+button.nav-item {
+  width: 100%;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
 }
 
 .nav-item {
@@ -434,4 +463,175 @@ table.data-table th {
   .report-paper {
     padding: 20px;
   }
+
+  .editor-workspace {
+    grid-template-columns: 1fr !important;
+  }
+
+  .editor-side {
+    max-height: 240px;
+  }
+}
+
+.app-shell.editor-focus .sidebar,
+.app-shell.editor-focus .topbar {
+  display: none;
+}
+
+.app-shell.editor-focus .page-content {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  height: 100vh;
+}
+
+.editor-shell {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #e7e5e0;
+  color: var(--text-primary);
+}
+
+.editor-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  background: #fff;
+  border-bottom: 1px solid var(--border-light);
+  flex-wrap: wrap;
+}
+
+.editor-title {
+  font-weight: 650;
+  font-size: 14px;
+  max-width: 360px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editor-meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.editor-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.editor-workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 300px;
+}
+
+.editor-workspace.outline-off {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+
+.editor-workspace.inspector-off {
+  grid-template-columns: 220px minmax(0, 1fr);
+}
+
+.editor-workspace.outline-off.inspector-off {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.editor-workspace.preview-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.editor-side {
+  background: #f8fafc;
+  border-right: 1px solid var(--border-light);
+  overflow: auto;
+  padding: 10px;
+}
+
+.editor-side.right {
+  border-right: none;
+  border-left: 1px solid var(--border-light);
+  background: #fff;
+}
+
+.editor-canvas {
+  overflow: auto;
+  padding: 28px 16px 48px;
+}
+
+.a4-page {
+  width: min(760px, 100%);
+  margin: 0 auto;
+  background: #fff;
+  color: #1e293b;
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.12);
+  padding: 64px 72px;
+  min-height: 980px;
+}
+
+.a4-page h1 {
+  margin: 0 0 8px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.a4-page h2 {
+  margin: 18px 0 8px;
+  font-weight: 700;
+}
+
+.a4-page textarea.doc-input,
+.a4-page input.doc-input {
+  width: 100%;
+  border: none;
+  resize: vertical;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  padding: 0;
+  min-height: 72px;
+  outline: none;
+}
+
+.a4-page .sec-focus textarea.doc-input {
+  background: #fafafa;
+}
+
+.outline-item {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.outline-item.active {
+  background: #e8eef6;
+  font-weight: 600;
+}
+
+.format-block {
+  border-top: 1px solid var(--border-light);
+  padding: 8px 0;
+}
+
+.format-block summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
 }

@@ -1,7 +1,31 @@
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
+export function getToken() {
+  return sessionStorage.getItem("es_token") || localStorage.getItem("es_token") || "";
+}
+
+export function saveSession(token, user, remember) {
+  clearSession();
+  const store = remember ? localStorage : sessionStorage;
+  store.setItem("es_token", token);
+  store.setItem("es_user", JSON.stringify(user));
+}
+
+export function clearSession() {
+  sessionStorage.removeItem("es_token");
+  sessionStorage.removeItem("es_user");
+  localStorage.removeItem("es_token");
+  localStorage.removeItem("es_user");
+}
+
+function withToken(url) {
+  const token = getToken();
+  if (!token) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(token)}`;
+}
+
 async function request(path, options = {}) {
-  const token = localStorage.getItem("es_token");
+  const token = getToken();
   const headers = { ...(options.headers || {}) };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -32,18 +56,21 @@ export const api = {
   getAssetUrl: (relPath) => {
     if (!relPath) return "";
     if (relPath.startsWith("http")) return relPath;
-    if (relPath.startsWith("/api/")) return `${API_BASE}${relPath}`;
-    return `${API_BASE}/api/data/${relPath}`;
+    if (relPath.startsWith("/api/")) return withToken(`${API_BASE}${relPath}`);
+    return withToken(`${API_BASE}/api/data/${relPath}`);
   },
 
   health: () => request("/api/health"),
 
   // Auth
-  login: (email, password) =>
-    request("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  login: (email, password, remember = false) =>
+    request("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password, remember }) }),
   register: (payload) =>
     request("/api/auth/register", { method: "POST", body: JSON.stringify(payload) }),
   me: () => request("/api/auth/me"),
+  updateProfile: (payload) =>
+    request("/api/auth/profile", { method: "PUT", body: JSON.stringify(payload) }),
+  logout: () => request("/api/auth/logout", { method: "POST" }),
 
   // Events
   listEvents: () => request("/api/events"),
@@ -92,6 +119,23 @@ export const api = {
   // Templates
   listTemplates: () => request("/api/templates"),
   recommendTemplates: (eventId) => request(`/api/templates/recommend/${eventId}`),
+  selectTemplate: (eventId, templateId) =>
+    request("/api/templates/select", {
+      method: "POST",
+      body: JSON.stringify({ event_id: eventId, template_id: templateId }),
+    }),
+  favoriteTemplate: (templateId) => request(`/api/templates/${templateId}/favorite`, { method: "POST" }),
+  unfavoriteTemplate: (templateId) => request(`/api/templates/${templateId}/favorite`, { method: "DELETE" }),
+  extractTemplate: (file) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request("/api/templates/extract", { method: "POST", body: fd });
+  },
+  saveTemplate: (payload) => request("/api/templates", { method: "POST", body: JSON.stringify(payload) }),
+  updateTemplate: (templateId, payload) =>
+    request(`/api/templates/${templateId}`, { method: "PUT", body: JSON.stringify(payload) }),
+  duplicateTemplate: (templateId) => request(`/api/templates/${templateId}/duplicate`, { method: "POST" }),
+  deleteTemplate: (templateId) => request(`/api/templates/${templateId}`, { method: "DELETE" }),
 
   // Reports
   listReports: (eventId = null) =>
@@ -108,12 +152,12 @@ export const api = {
   deleteReport: (reportId) => request(`/api/reports/${reportId}`, { method: "DELETE" }),
 
   // Exports & Backup URLs
-  docxUrl: (reportId) => `${API_BASE}/api/exports/report/${reportId}/docx`,
-  pdfUrl: (reportId) => `${API_BASE}/api/exports/report/${reportId}/pdf`,
-  previewHtmlUrl: (reportId) => `${API_BASE}/api/reports/${reportId}/preview-html`,
+  docxUrl: (reportId) => withToken(`${API_BASE}/api/exports/report/${reportId}/docx`),
+  pdfUrl: (reportId) => withToken(`${API_BASE}/api/exports/report/${reportId}/pdf`),
+  previewHtmlUrl: (reportId) => withToken(`${API_BASE}/api/reports/${reportId}/preview-html`),
   zipUrl: (eventId, reportId) =>
-    `${API_BASE}/api/exports/event/${eventId}/zip${reportId ? `?report_id=${reportId}` : ""}`,
-  backupUrl: () => `${API_BASE}/api/exports/backup`,
+    withToken(`${API_BASE}/api/exports/event/${eventId}/zip${reportId ? `?report_id=${reportId}` : ""}`),
+  backupUrl: () => withToken(`${API_BASE}/api/exports/backup`),
   restoreBackup: (file) => {
     const fd = new FormData();
     fd.append("file", file);

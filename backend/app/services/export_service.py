@@ -16,7 +16,8 @@ from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 from PIL import Image as PILImage
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
+from reportlab.lib.pagesizes import A4, letter, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.pdfgen import canvas
@@ -57,15 +58,67 @@ def _set_cell_shading(cell, hex_color: str) -> None:
     cell._tc.get_or_add_tcPr().append(shading)
 
 
-def _add_formatted_runs(paragraph, text: str) -> None:
+def _apply_run_font(run, font_name: str, size_pt: float, color: RGBColor | None = None) -> None:
+    run.font.name = font_name
+    run.font.size = Pt(size_pt)
+    if color is not None:
+        run.font.color.rgb = color
+    r_pr = run._element.get_or_add_rPr()
+    r_fonts = r_pr.find(qn("w:rFonts"))
+    if r_fonts is None:
+        r_fonts = OxmlElement("w:rFonts")
+        r_pr.append(r_fonts)
+    r_fonts.set(qn("w:ascii"), font_name)
+    r_fonts.set(qn("w:hAnsi"), font_name)
+
+
+def _align_value(name: str):
+    return {
+        "left": WD_ALIGN_PARAGRAPH.LEFT,
+        "center": WD_ALIGN_PARAGRAPH.CENTER,
+        "right": WD_ALIGN_PARAGRAPH.RIGHT,
+        "justify": WD_ALIGN_PARAGRAPH.JUSTIFY,
+    }.get(name or "left", WD_ALIGN_PARAGRAPH.LEFT)
+
+
+def _add_formatted_runs(paragraph, text: str, font_name: str = "Times New Roman", size_pt: float = 12, color: RGBColor | None = None) -> None:
     for kind, segment in tokenize_inline_markdown(text):
         run = paragraph.add_run(segment)
+        if kind == "code":
+            _apply_run_font(run, "Consolas", size_pt, color)
+        else:
+            _apply_run_font(run, font_name, size_pt, color)
         if kind == "bold":
             run.bold = True
         elif kind == "italic":
             run.italic = True
-        elif kind == "code":
-            run.font.name = "Consolas"
+        elif kind == "underline":
+            run.underline = True
+
+
+def _set_page_border(section, fmt) -> None:
+    if fmt.border == "none":
+        return
+    sect_pr = section._sectPr
+    borders = OxmlElement("w:pgBorders")
+    borders.set(qn("w:offsetFrom"), "page")
+    edges = ("top", "left", "bottom", "right") if fmt.border == "page" else ((fmt.border,),)
+    if fmt.border == "top":
+        edges = ("top",)
+    elif fmt.border == "bottom":
+        edges = ("bottom",)
+    line = {"solid": "single", "dashed": "dashed", "double": "double"}.get(fmt.border_line, "single")
+    for edge in ("top", "left", "bottom", "right"):
+        el = OxmlElement(f"w:{edge}")
+        if edge in edges:
+            el.set(qn("w:val"), line)
+            el.set(qn("w:sz"), str(int(max(2, fmt.border_width_pt * 8))))
+            el.set(qn("w:space"), "8")
+            el.set(qn("w:color"), (fmt.border_color or "#1E3A5F").lstrip("#"))
+        else:
+            el.set(qn("w:val"), "nil")
+        borders.append(el)
+    sect_pr.append(borders)
 
 
 def _scaled_rl_image(img_path: Path, max_w_inch: float = 5.8, max_h_inch: float = 3.2) -> RLImage:
@@ -96,34 +149,56 @@ def export_report_docx(report_id: str, include_audit_appendix: bool = False) -> 
     model = ReportDocumentModel(**parse_json_col(rep["document_model_json"], {}))
     report_status = rep.get("status", "draft")
     is_final = report_status == "final"
+    fmt = model.document_format
     ref_index, name_to_num = build_source_reference_index(model)
 
     doc = DocxDocument()
-    primary_hex = (model.branding.primary_color or "#1E3A5F").lstrip("#")
+    primary_hex = (fmt.accent_color or model.branding.primary_color or "#1E3A5F").lstrip("#")
     r, g, b = _hex_to_rgb(primary_hex)
     primary_rgb = RGBColor(r, g, b)
+    body_rgb = RGBColor(*_hex_to_rgb(fmt.text_color or "#1e293b"))
 
     section = doc.sections[0]
-    section.page_width = Inches(8.27)
-    section.page_height = Inches(11.69)
-    section.top_margin = Inches(0.85)
-    section.bottom_margin = Inches(0.85)
-    section.left_margin = Inches(0.75)
-    section.right_margin = Inches(0.75)
+    short, long = (8.27, 11.69) if fmt.page_size != "Letter" else (8.5, 11.0)
+    if fmt.orientation == "landscape":
+        short, long = long, short
+    section.page_width = Inches(short)
+    section.page_height = Inches(long)
+    section.top_margin = Inches(fmt.margin_top_in)
+    section.bottom_margin = Inches(fmt.margin_bottom_in)
+    section.left_margin = Inches(fmt.margin_left_in)
+    section.right_margin = Inches(fmt.margin_right_in)
+    _set_page_border(section, fmt)
+    institution = fmt.header_institution or model.branding.institution_name
+    header_text = " · ".join(part for part in (institution, fmt.header_department, fmt.header_text or model.branding.header_text) if part)
+    footer_text = fmt.footer_text or model.branding.footer_text
 
     header_p = section.header.paragraphs[0]
-    header_p.text = f"{model.branding.institution_name}  |  {model.branding.header_text}"
-    header_p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    header_p.text = header_text
+    header_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     if header_p.runs:
         header_p.runs[0].font.size = Pt(8.5)
         header_p.runs[0].font.color.rgb = RGBColor(100, 116, 139)
 
     footer_p = section.footer.paragraphs[0]
-    footer_p.text = model.branding.footer_text
-    footer_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    if footer_p.runs:
-        footer_p.runs[0].font.size = Pt(8.5)
-        footer_p.runs[0].font.color.rgb = RGBColor(100, 116, 139)
+    footer_p.alignment = _align_value("left" if fmt.page_number_align == "right" else "center")
+    footer_run = footer_p.add_run(footer_text)
+    footer_run.font.size = Pt(9)
+    footer_run.font.color.rgb = RGBColor(100, 116, 139)
+    if fmt.show_page_numbers:
+        footer_p.add_run("    ")
+        page_run = footer_p.add_run()
+        fld_begin = OxmlElement("w:fldChar")
+        fld_begin.set(qn("w:fldCharType"), "begin")
+        instr = OxmlElement("w:instrText")
+        instr.set(qn("xml:space"), "preserve")
+        instr.text = " PAGE "
+        fld_end = OxmlElement("w:fldChar")
+        fld_end.set(qn("w:fldCharType"), "end")
+        page_run._r.append(fld_begin)
+        page_run._r.append(instr)
+        page_run._r.append(fld_end)
+        page_run.font.size = Pt(9)
 
     # Cover Page
     inst_p = doc.add_paragraph()
@@ -146,10 +221,10 @@ def export_report_docx(report_id: str, include_audit_appendix: bool = False) -> 
         run.font.size = Pt(9)
 
     title_p = doc.add_paragraph()
+    title_p.alignment = _align_value(fmt.title_align)
     title_run = title_p.add_run(model.title)
     title_run.bold = True
-    title_run.font.size = Pt(22)
-    title_run.font.color.rgb = primary_rgb
+    _apply_run_font(title_run, fmt.font_family, fmt.title_size_pt, primary_rgb)
 
     sub_p = doc.add_paragraph(model.subtitle)
     sub_p.runs[0].font.size = Pt(11)
@@ -183,24 +258,32 @@ def export_report_docx(report_id: str, include_audit_appendix: bool = False) -> 
     # Body Sections with clean Markdown rendering & numbered citations
     for sec in model.sections:
         h = doc.add_heading(sec.title, level=2)
+        h.alignment = _align_value(sec.align or "left")
         if h.runs:
-            h.runs[0].font.color.rgb = primary_rgb
+            _apply_run_font(h.runs[0], fmt.font_family, fmt.heading1_size_pt, primary_rgb)
+            h.runs[0].bold = True
 
         cleaned = clean_report_text(sec.content, name_to_num, is_final=is_final)
+        sec_align = _align_value(sec.align or fmt.body_align)
         for blk in parse_markdown_blocks(cleaned):
             btype = blk["type"]
             if btype == "heading":
                 sub_h = doc.add_heading(blk["text"], level=3)
                 if sub_h.runs:
-                    sub_h.runs[0].font.color.rgb = primary_rgb
+                    _apply_run_font(sub_h.runs[0], fmt.font_family, fmt.heading2_size_pt, primary_rgb)
+                    sub_h.runs[0].bold = True
             elif btype == "ul":
                 for item in blk["items"]:
                     lp = doc.add_paragraph(style="List Bullet")
-                    _add_formatted_runs(lp, item)
+                    lp.paragraph_format.line_spacing = fmt.line_spacing
+                    lp.alignment = sec_align
+                    _add_formatted_runs(lp, item, fmt.font_family, fmt.font_size_pt, body_rgb)
             elif btype == "ol":
                 for item in blk["items"]:
                     lp = doc.add_paragraph(style="List Number")
-                    _add_formatted_runs(lp, item)
+                    lp.paragraph_format.line_spacing = fmt.line_spacing
+                    lp.alignment = sec_align
+                    _add_formatted_runs(lp, item, fmt.font_family, fmt.font_size_pt, body_rgb)
             elif btype == "table":
                 t = doc.add_table(rows=1, cols=len(blk["headers"]))
                 t.style = "Table Grid"
@@ -218,9 +301,10 @@ def export_report_docx(report_id: str, include_audit_appendix: bool = False) -> 
                 doc.add_paragraph()
             else:
                 p = doc.add_paragraph()
-                p.paragraph_format.space_after = Pt(6)
-                p.paragraph_format.line_spacing = 1.25
-                _add_formatted_runs(p, blk["text"])
+                p.alignment = sec_align
+                p.paragraph_format.space_after = Pt(fmt.space_after_pt)
+                p.paragraph_format.line_spacing = fmt.line_spacing
+                _add_formatted_runs(p, blk["text"], fmt.font_family, fmt.font_size_pt, body_rgb)
 
         if sec.table_data and sec.table_data.get("headers"):
             headers = sec.table_data["headers"]
@@ -240,16 +324,20 @@ def export_report_docx(report_id: str, include_audit_appendix: bool = False) -> 
                     rc[i].text = str(val)
             doc.add_paragraph()
 
+        content_width = section.page_width.inches - section.left_margin.inches - section.right_margin.inches
+        chart_width = min(5.8, max(3.2, content_width - 0.2))
+        photo_width = min(4.2, chart_width)
         chart_file = _resolve_asset_path(sec.chart_path)
         if chart_file:
-            doc.add_picture(str(chart_file), width=Inches(5.8))
+            doc.add_picture(str(chart_file), width=Inches(chart_width))
             doc.add_paragraph()
 
         for img_rel in sec.image_paths:
             img_file = _resolve_asset_path(img_rel)
             if img_file:
-                doc.add_picture(str(img_file), width=Inches(4.2))
-                cap = doc.add_paragraph(f"Photo Evidence: {img_file.name}")
+                doc.add_picture(str(img_file), width=Inches(photo_width))
+                cap = doc.add_paragraph(f"Photograph: {img_file.name}")
+                cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 cap.runs[0].italic = True
                 cap.runs[0].font.size = Pt(9)
 
@@ -357,12 +445,14 @@ def _render_pdf_via_chromium_cli(html_content: str, out_path: Path) -> bool:
 
 
 class _NumberedCanvas(canvas.Canvas):
-    def __init__(self, *args, institution_name="", header_text="", footer_text="", **kwargs):
+    def __init__(self, *args, institution_name="", header_text="", footer_text="", margin_in=1, show_page_numbers=True, **kwargs):
         super().__init__(*args, **kwargs)
         self._saved_page_states = []
         self._inst = institution_name
         self._hdr = header_text
         self._ftr = footer_text
+        self._margin = margin_in * inch
+        self._show_page_numbers = show_page_numbers
 
     def showPage(self):
         self._saved_page_states.append(dict(self.__dict__))
@@ -378,19 +468,16 @@ class _NumberedCanvas(canvas.Canvas):
 
     def _draw_chrome(self, total_pages: int):
         page_num = self._pageNumber
-        width, height = A4
+        width, height = self._pagesize
+        margin = self._margin
         self.saveState()
-        self.setFont("Helvetica", 8)
+        self.setFont("Times-Roman", 9)
         self.setFillColor(colors.HexColor("#64748B"))
         if page_num > 1:
-            self.drawString(0.75 * inch, height - 0.5 * inch, self._inst[:60])
-            self.drawRightString(width - 0.75 * inch, height - 0.5 * inch, self._hdr[:50])
-            self.setStrokeColor(colors.HexColor("#E2E8F0"))
-            self.line(0.75 * inch, height - 0.56 * inch, width - 0.75 * inch, height - 0.56 * inch)
-        self.setStrokeColor(colors.HexColor("#E2E8F0"))
-        self.line(0.75 * inch, 0.58 * inch, width - 0.75 * inch, 0.58 * inch)
-        self.drawString(0.75 * inch, 0.42 * inch, self._ftr[:70])
-        self.drawRightString(width - 0.75 * inch, 0.42 * inch, f"Page {page_num} of {total_pages}")
+            self.drawCentredString(width / 2, height - margin + 10, (self._inst or self._hdr)[:80])
+        self.drawCentredString(width / 2, margin - 18, self._ftr[:80])
+        if self._show_page_numbers:
+            self.drawRightString(width - margin, margin - 18, f"Page {page_num} of {total_pages}")
         self.restoreState()
 
 
@@ -403,17 +490,25 @@ def _render_pdf_via_reportlab(
     ref_index, name_to_num = build_source_reference_index(model)
 
     styles = getSampleStyleSheet()
-    primary_hex = model.branding.primary_color or "#1E3A5F"
+    fmt = model.document_format
+    primary_hex = fmt.accent_color or model.branding.primary_color or "#1E3A5F"
     primary_col = colors.HexColor(primary_hex)
-    use_serif = "georgia" in (model.branding.font_family or "").lower() or "times" in (model.branding.font_family or "").lower()
-    body_font = "Times-Roman" if use_serif else "Helvetica"
-    bold_font = "Times-Bold" if use_serif else "Helvetica-Bold"
+    page_width_in = 8.27 if fmt.page_size != "Letter" else 8.5
+    if fmt.orientation == "landscape":
+        page_width_in = 11.69 if fmt.page_size != "Letter" else 11.0
+    usable_in = max(4.2, page_width_in - fmt.margin_left_in - fmt.margin_right_in)
+    serif = fmt.font_family.lower() not in {"arial", "calibri"}
+    body_font = "Times-Roman" if serif else "Helvetica"
+    bold_font = "Times-Bold" if serif else "Helvetica-Bold"
+    align_map = {"left": TA_LEFT, "center": TA_CENTER, "right": TA_RIGHT, "justify": TA_JUSTIFY}
+    body_align = align_map.get(fmt.body_align, TA_JUSTIFY)
+    title_align = align_map.get(fmt.title_align, TA_CENTER)
 
-    title_style = ParagraphStyle("ESTitle", parent=styles["Title"], fontName=bold_font, fontSize=20, leading=24, textColor=primary_col, alignment=0, spaceAfter=6)
-    subtitle_style = ParagraphStyle("ESSub", parent=styles["Normal"], fontName="Helvetica", fontSize=10.5, textColor=colors.HexColor("#4A5568"), spaceAfter=14)
-    h2_style = ParagraphStyle("ESH2", parent=styles["Heading2"], fontName=bold_font, fontSize=13, leading=16, textColor=primary_col, spaceBefore=12, spaceAfter=6, keepWithNext=True)
-    h3_style = ParagraphStyle("ESH3", parent=styles["Heading3"], fontName="Helvetica-Bold", fontSize=10.5, leading=14, textColor=primary_col, spaceBefore=8, spaceAfter=4, keepWithNext=True)
-    body_style = ParagraphStyle("ESBody", parent=styles["Normal"], fontName=body_font, fontSize=10.5, leading=15.5, spaceAfter=7)
+    title_style = ParagraphStyle("ESTitle", parent=styles["Title"], fontName=bold_font, fontSize=fmt.title_size_pt, leading=fmt.title_size_pt + 4, textColor=primary_col, alignment=title_align, spaceAfter=6)
+    subtitle_style = ParagraphStyle("ESSub", parent=styles["Normal"], fontName=body_font, fontSize=fmt.font_size_pt, textColor=colors.HexColor("#4A5568"), alignment=title_align, spaceAfter=14)
+    h2_style = ParagraphStyle("ESH2", parent=styles["Heading2"], fontName=bold_font, fontSize=fmt.heading1_size_pt, leading=fmt.heading1_size_pt + 3, textColor=primary_col, spaceBefore=12, spaceAfter=6, keepWithNext=True)
+    h3_style = ParagraphStyle("ESH3", parent=styles["Heading3"], fontName=bold_font, fontSize=fmt.heading2_size_pt, leading=fmt.heading2_size_pt + 3, textColor=primary_col, spaceBefore=8, spaceAfter=4, keepWithNext=True)
+    body_style = ParagraphStyle("ESBody", parent=styles["Normal"], fontName=body_font, fontSize=fmt.font_size_pt, leading=fmt.font_size_pt * fmt.line_spacing, alignment=body_align, textColor=colors.HexColor(fmt.text_color or "#1e293b"), spaceAfter=fmt.space_after_pt)
     list_style = ParagraphStyle("ESList", parent=body_style, leftIndent=16, spaceAfter=4)
     cell_style = ParagraphStyle("ESCell", parent=styles["Normal"], fontName="Helvetica", fontSize=9, leading=12)
     cite_style = ParagraphStyle("ESCite", parent=styles["Normal"], fontName="Helvetica", fontSize=8.5, textColor=colors.HexColor("#475569"), spaceAfter=10)
@@ -437,7 +532,7 @@ def _render_pdf_via_reportlab(
             [Paragraph(html_lib.escape(r.get("field", "")), cell_style), Paragraph(html_lib.escape(sanitize_missing_placeholders(r.get("value", ""), is_final=True)), cell_style)]
             for r in clean_meta
         ]
-        t = Table(data, colWidths=[2.0 * inch, 4.7 * inch], repeatRows=1)
+        t = Table(data, colWidths=[usable_in * 0.32 * inch, usable_in * 0.68 * inch], repeatRows=1)
         t.setStyle(
             TableStyle(
                 [
@@ -474,7 +569,7 @@ def _render_pdf_via_reportlab(
             headers = sec.table_data["headers"]
             rows = sec.table_data.get("rows", [])
             tdata = [headers] + [[Paragraph(html_lib.escape(str(c)), cell_style) for c in r] for r in rows]
-            col_w = (6.7 * inch) / max(1, len(headers))
+            col_w = (usable_in * inch) / max(1, len(headers))
             tbl = Table(tdata, colWidths=[col_w] * len(headers), repeatRows=1)
             tbl.setStyle(
                 TableStyle(
@@ -496,12 +591,12 @@ def _render_pdf_via_reportlab(
 
         chart_file = _resolve_asset_path(sec.chart_path)
         if chart_file:
-            sec_flow.append(KeepTogether([_scaled_rl_image(chart_file, 5.8, 3.0), Spacer(1, 8)]))
+            sec_flow.append(KeepTogether([_scaled_rl_image(chart_file, min(5.8, usable_in - 0.15), 3.0), Spacer(1, 8)]))
 
         for img_rel in sec.image_paths:
             img_file = _resolve_asset_path(img_rel)
             if img_file:
-                sec_flow.append(KeepTogether([_scaled_rl_image(img_file, 4.2, 2.6), Paragraph(f"Photo Evidence: {html_lib.escape(img_file.name)}", cite_style)]))
+                sec_flow.append(KeepTogether([_scaled_rl_image(img_file, min(4.2, usable_in - 0.15), 2.6), Paragraph(f"Photo Evidence: {html_lib.escape(img_file.name)}", cite_style)]))
 
         story.extend(sec_flow)
 
@@ -511,7 +606,8 @@ def _render_pdf_via_reportlab(
             [f"[{s['num']}]", Paragraph(html_lib.escape(s["filename"]), cell_style), s["category"].title(), Paragraph(html_lib.escape(s["locators"]), cell_style)]
             for s in ref_index
         ]
-        stbl = Table(sdata, colWidths=[0.5 * inch, 2.4 * inch, 1.3 * inch, 2.5 * inch], repeatRows=1)
+        source_scale = usable_in / 6.7
+        stbl = Table(sdata, colWidths=[0.5 * source_scale * inch, 2.4 * source_scale * inch, 1.3 * source_scale * inch, 2.5 * source_scale * inch], repeatRows=1)
         stbl.setStyle(
             TableStyle(
                 [
@@ -534,25 +630,30 @@ def _render_pdf_via_reportlab(
             f"{model.branding.signature_right_label}\n{model.branding.signature_right_name}".strip(),
         ],
     ]
-    sig_tbl = Table(sig_data, colWidths=[3.35 * inch, 3.35 * inch])
+    sig_tbl = Table(sig_data, colWidths=[usable_in * 0.5 * inch, usable_in * 0.5 * inch])
     sig_tbl.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 9), ("TOPPADDING", (0, 0), (-1, -1), 4)]))
     story.append(KeepTogether([sig_tbl]))
 
+    pagesize = A4 if fmt.page_size != "Letter" else letter
+    if fmt.orientation == "landscape":
+        pagesize = landscape(pagesize)
     pdf = SimpleDocTemplate(
         str(out_path),
-        pagesize=A4,
-        leftMargin=0.75 * inch,
-        rightMargin=0.75 * inch,
-        topMargin=0.75 * inch,
-        bottomMargin=0.75 * inch,
+        pagesize=pagesize,
+        leftMargin=fmt.margin_left_in * inch,
+        rightMargin=fmt.margin_right_in * inch,
+        topMargin=fmt.margin_top_in * inch,
+        bottomMargin=fmt.margin_bottom_in * inch,
     )
     pdf.build(
         story,
         canvasmaker=lambda *args, **kwargs: _NumberedCanvas(
             *args,
-            institution_name=model.branding.institution_name,
-            header_text=model.branding.header_text,
-            footer_text=model.branding.footer_text,
+            institution_name=fmt.header_institution or model.branding.institution_name,
+            header_text=fmt.header_text or model.branding.header_text,
+            footer_text=fmt.footer_text or model.branding.footer_text,
+            margin_in=fmt.margin_bottom_in,
+            show_page_numbers=fmt.show_page_numbers,
             **kwargs,
         ),
     )

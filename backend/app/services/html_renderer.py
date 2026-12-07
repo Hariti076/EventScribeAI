@@ -48,16 +48,36 @@ def render_report_html(
 ) -> str:
     """Single source-of-truth A4 HTML/CSS renderer shared by PDF generation and A4 HTML preview."""
     b = model.branding
-    primary = b.primary_color or "#1E3A5F"
+    fmt = model.document_format
+    primary = fmt.accent_color or b.primary_color or "#1E3A5F"
     accent = b.accent_color or "#2B6CB0"
-    font_family = b.font_family or "Georgia"
+    font_family = fmt.font_family or "Times New Roman"
     sans_stack = "'Inter', 'Segoe UI', Arial, sans-serif"
-    body_font = (
-        f"'{font_family}', Georgia, serif"
-        if "georgia" in font_family.lower() or "times" in font_family.lower()
-        else sans_stack
-    )
+    body_font = f"'{_css_str(font_family)}', Georgia, 'Times New Roman', serif"
+    if font_family.lower() in {"arial", "calibri"}:
+        body_font = f"'{_css_str(font_family)}', 'Segoe UI', Arial, sans-serif"
     is_final = report_status == "final"
+    page_w, page_h = ("210mm", "297mm") if fmt.page_size != "Letter" else ("215.9mm", "279.4mm")
+    if fmt.orientation == "landscape":
+        page_w, page_h = page_h, page_w
+    page_name = "letter" if fmt.page_size == "Letter" else "A4"
+    if fmt.orientation == "landscape":
+        page_name += " landscape"
+    mt = f"{fmt.margin_top_in * 25.4:.1f}mm"
+    mb = f"{fmt.margin_bottom_in * 25.4:.1f}mm"
+    ml = f"{fmt.margin_left_in * 25.4:.1f}mm"
+    mr = f"{fmt.margin_right_in * 25.4:.1f}mm"
+    institution = fmt.header_institution or b.institution_name
+    department = fmt.header_department
+    header_text = fmt.header_text or b.header_text
+    footer_text = fmt.footer_text or b.footer_text
+    header_line = " · ".join(part for part in (institution, department, header_text) if part)
+    border_css = "none"
+    if fmt.border == "page":
+        border_css = f"{fmt.border_width_pt}pt {fmt.border_line} {fmt.border_color}"
+    elif fmt.border == "top":
+        border_css = f"{fmt.border_width_pt}pt {fmt.border_line} {fmt.border_color}"
+    page_num_css = '"Page " counter(page) " of " counter(pages)' if fmt.show_page_numbers else '""'
 
     ref_index, name_to_num = build_source_reference_index(model)
 
@@ -80,6 +100,7 @@ def render_report_html(
     for sec in model.sections:
         cleaned_content = clean_report_text(sec.content, name_to_num, is_final=is_final)
         body_html = markdown_to_safe_html(cleaned_content)
+        sec_align = sec.align or fmt.body_align
 
         tbl_html = ""
         if sec.table_data and sec.table_data.get("headers"):
@@ -110,7 +131,7 @@ def render_report_html(
 
         sections_html.append(
             f"""
-            <section class="report-section">
+            <section class="report-section" style="text-align: {_css_str(sec_align)};">
               <h2>{_esc(sec.title)}</h2>
               {body_html}
               {tbl_html}
@@ -164,40 +185,25 @@ def render_report_html(
   <title>{_esc(model.title)}</title>
   <style>
     @page {{
-      size: A4;
-      margin: 22mm 18mm 22mm 18mm;
-      @top-left {{
-        content: "{_css_str(b.institution_name)}";
-        font-family: {sans_stack};
-        font-size: 8.5pt;
+      size: {page_name};
+      margin: {mt} {mr} {mb} {ml};
+      @top-center {{
+        content: "{_css_str(header_line)}";
+        font-family: {body_font};
+        font-size: 9pt;
         color: #64748b;
-        border-bottom: 1px solid #e2e8f0;
-        padding-bottom: 4pt;
       }}
-      @top-right {{
-        content: "{_css_str(b.header_text)}";
-        font-family: {sans_stack};
-        font-size: 8.5pt;
+      @bottom-center {{
+        content: "{_css_str(footer_text)}";
+        font-family: {body_font};
+        font-size: 9pt;
         color: #64748b;
-        border-bottom: 1px solid #e2e8f0;
-        padding-bottom: 4pt;
-      }}
-      @bottom-left {{
-        content: "{_css_str(b.footer_text)}";
-        font-family: {sans_stack};
-        font-size: 8.5pt;
-        color: #64748b;
-        border-top: 1px solid #e2e8f0;
-        padding-top: 4pt;
       }}
       @bottom-right {{
-        content: "Page " counter(page) " of " counter(pages);
-        font-family: {sans_stack};
-        font-size: 8.5pt;
-        font-weight: 600;
+        content: {page_num_css};
+        font-family: {body_font};
+        font-size: 9pt;
         color: #475569;
-        border-top: 1px solid #e2e8f0;
-        padding-top: 4pt;
       }}
     }}
     @page :first {{
@@ -212,17 +218,21 @@ def render_report_html(
       margin: 0;
       padding: 0;
       font-family: {body_font};
-      font-size: 10.5pt;
-      line-height: 1.65;
-      color: #141c24;
+      font-size: {fmt.font_size_pt}pt;
+      line-height: {fmt.line_spacing};
+      color: {fmt.text_color};
+      text-align: {fmt.body_align};
       background: #ffffff;
     }}
     @media screen {{
       body {{
-        width: 210mm;
+        width: {page_w};
         max-width: calc(100vw - 24px);
         margin: 24px auto;
-        padding: 20mm 18mm;
+        padding: {mt} {mr} {mb} {ml};
+        border: {border_css if fmt.border == "page" else "none"};
+        border-top: {border_css if fmt.border == "top" else ("none" if fmt.border != "page" else border_css)};
+        border-bottom: {f"{fmt.border_width_pt}pt {fmt.border_line} {fmt.border_color}" if fmt.border == "bottom" else ("none" if fmt.border != "page" else border_css)};
         box-shadow: 0 8px 30px rgba(15, 23, 42, 0.14);
         border-radius: 6px;
         overflow-x: hidden;
@@ -235,6 +245,11 @@ def render_report_html(
     }}
     @media print {{
       html {{ background: #ffffff; }}
+      body {{
+        border: {border_css if fmt.border == "page" else "none"};
+        border-top: {border_css if fmt.border == "top" else ("none" if fmt.border != "page" else border_css)};
+        border-bottom: {f"{fmt.border_width_pt}pt {fmt.border_line} {fmt.border_color}" if fmt.border == "bottom" else ("none" if fmt.border != "page" else border_css)};
+      }}
       .cover-page {{
         page-break-after: always;
         padding-top: 8mm;
@@ -267,10 +282,22 @@ def render_report_html(
       text-transform: uppercase;
     }}
     h1.cover-title {{
-      font-size: 23pt;
-      line-height: 1.22;
+      font-size: {fmt.title_size_pt}pt;
+      line-height: 1.25;
       color: {primary};
       margin: 0 0 8px;
+      text-align: {fmt.title_align};
+    }}
+    .report-section p {{
+      margin: 0 0 {fmt.space_after_pt}pt;
+    }}
+    .report-section h2 {{
+      font-size: {fmt.heading1_size_pt}pt;
+      color: {primary};
+    }}
+    .report-section h3 {{
+      font-size: {fmt.heading2_size_pt}pt;
+      color: {primary};
     }}
     p.cover-sub {{
       font-family: {sans_stack};
@@ -343,7 +370,7 @@ def render_report_html(
     }}
     .report-section p {{
       margin: 0 0 9px;
-      text-align: justify;
+      text-align: inherit;
     }}
     ul.md-list, ol.md-list {{
       margin: 6px 0 12px 20px;
@@ -351,7 +378,7 @@ def render_report_html(
     }}
     ul.md-list li, ol.md-list li {{
       margin-bottom: 5px;
-      text-align: justify;
+      text-align: inherit;
     }}
     sup.cite-ref {{
       font-family: {sans_stack};
@@ -375,6 +402,10 @@ def render_report_html(
       padding: 7px 9px;
       border: 1px solid #cbd5e1;
       font-weight: 600;
+    }}
+    table.data-table th,
+    table.data-table td {{
+      overflow-wrap: anywhere;
     }}
     table.data-table tbody td {{
       padding: 6px 9px;
@@ -447,7 +478,6 @@ def render_report_html(
     <div class="cover-bar"></div>
     <div class="inst-header">{_esc(b.institution_name)}</div>
     <div style="font-family:{sans_stack}; font-size:9.5pt; color:#64748b;">{_esc(b.header_text)}</div>
-    <div class="doc-tag">{_esc(model.category.replace("_", " "))} · {_esc(model.writing_style)} style</div>
     <h1 class="cover-title">{_esc(model.title)}</h1>
     <p class="cover-sub">{_esc(model.subtitle)}</p>
     {notices_html}

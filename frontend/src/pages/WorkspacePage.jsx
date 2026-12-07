@@ -68,10 +68,11 @@ export default function WorkspacePage({ notify }) {
       if (setRes?.embedding_mode) setEmbeddingMode(setRes.embedding_mode);
       const tpls = tplRes.templates || [];
       setTemplates(tpls);
-      if (tpls.length && !selectedTpl) {
-        setSelectedTpl(tpls[0].id);
-        setWritingStyle(tpls[0].writing_style || "academic");
-        setReportLength(tpls[0].default_length || "standard");
+      const chosen = tpls.find((tpl) => tpl.previously_selected) || tpls[0];
+      if (chosen && !selectedTpl) {
+        setSelectedTpl(chosen.id);
+        setWritingStyle(chosen.writing_style || "academic");
+        setReportLength(chosen.default_length || "standard");
       }
     } catch (err) {
       notify(err.message, "error");
@@ -673,6 +674,7 @@ export default function WorkspacePage({ notify }) {
                         setSelectedTpl(tpl.id);
                         setWritingStyle(tpl.writing_style);
                         setReportLength(tpl.default_length);
+                        api.selectTemplate(eventId, tpl.id).catch(() => {});
                       }}
                       style={{
                         border: selected ? "2px solid var(--brand-primary)" : "1px solid var(--border-light)",
@@ -684,7 +686,7 @@ export default function WorkspacePage({ notify }) {
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
                         <strong style={{ fontSize: 14.5 }}>{tpl.name}</strong>
-                        <span className="badge badge-success">Match {tpl.recommendation_score}%</span>
+                        {tpl.previously_selected && <span className="badge badge-info">Previously selected</span>}
                       </div>
                       <p style={{ margin: "0 0 8px", fontSize: 12.5, color: "var(--text-secondary)" }}>
                         {tpl.description}

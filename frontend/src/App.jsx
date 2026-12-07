@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import Toast from "./components/Toast";
@@ -11,22 +11,36 @@ import TemplateStudioPage from "./pages/TemplateStudioPage";
 import ReportEditorPage from "./pages/ReportEditorPage";
 import ArchivePage from "./pages/ArchivePage";
 import SettingsPage from "./pages/SettingsPage";
-import { api } from "./api/client";
+import SignInPage from "./pages/SignInPage";
+import SignUpPage from "./pages/SignUpPage";
+import ProfilePage from "./pages/ProfilePage";
+import { api, clearSession, getToken } from "./api/client";
 
 const TITLE_MAP = {
-  "/": "Overview",
   "/dashboard": "Dashboard",
   "/events/new": "New Event Report",
   "/templates": "Smart Template Studio",
   "/archive": "Report Archive",
   "/settings": "Settings & Usage",
+  "/profile": "Profile",
 };
+
+function isAuthPath(pathname) {
+  return pathname === "/signin" || pathname === "/signup";
+}
+
+function isPublicPath(pathname) {
+  return pathname === "/" || isAuthPath(pathname);
+}
 
 function AppShell() {
   const location = useLocation();
+  const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [providerMode, setProviderMode] = useState("mock");
   const [toast, setToast] = useState(null);
+  const [user, setUser] = useState(null);
+  const [ready, setReady] = useState(false);
 
   const notify = (message, type = "success") => {
     setToast({ message, type });
@@ -35,19 +49,89 @@ function AppShell() {
   };
 
   useEffect(() => {
+    if (!getToken()) {
+      setReady(true);
+      return;
+    }
+    api
+      .me()
+      .then((res) => setUser(res.user))
+      .catch(() => {
+        clearSession();
+        setUser(null);
+      })
+      .finally(() => setReady(true));
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
     api
       .getSettings()
       .then((res) => setProviderMode(res.llm_provider || "mock"))
       .catch(() => {});
-  }, []);
+  }, [user]);
+
+  const logout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // The session is cleared locally even if the server is unreachable.
+    }
+    clearSession();
+    setUser(null);
+    navigate("/", { replace: true });
+  };
 
   const title =
     TITLE_MAP[location.pathname] ||
     (location.pathname.startsWith("/reports/") ? "Report Editor & Evidence" : "Event Workspace");
 
+  if (!ready) {
+    return <div className="page-content"><div className="card">Checking your session...</div></div>;
+  }
+
+  if (isPublicPath(location.pathname)) {
+    if (user && isAuthPath(location.pathname)) {
+      return <Navigate to="/dashboard" replace />;
+    }
+    return (
+      <div className="public-shell">
+        <header className="public-bar">
+          <Link to="/" style={{ fontWeight: 700, color: "var(--text-primary)", textDecoration: "none" }}>EventScribe AI</Link>
+          <div style={{ display: "flex", gap: 8 }}>
+            {user ? (
+              <>
+                <Link to="/dashboard" className="btn btn-secondary btn-sm">Dashboard</Link>
+                <button type="button" className="btn btn-primary btn-sm" onClick={logout}>Log out</button>
+              </>
+            ) : (
+              <>
+                <Link to="/signin" className="btn btn-secondary btn-sm">Sign in</Link>
+                <Link to="/signup" className="btn btn-primary btn-sm">Sign up</Link>
+              </>
+            )}
+          </div>
+        </header>
+        <main className="page-content">
+          <Routes>
+            <Route path="/" element={<LandingPage authed={Boolean(user)} />} />
+            <Route path="/signin" element={<SignInPage notify={notify} onSignedIn={setUser} />} />
+            <Route path="/signup" element={<SignUpPage notify={notify} onSignedIn={setUser} />} />
+          </Routes>
+        </main>
+        <Toast toast={toast} onDismiss={() => setToast(null)} />
+      </div>
+    );
+  }
+
+  if (!user) {
+    const next = `${location.pathname}${location.search}`;
+    return <Navigate to={`/signin?next=${encodeURIComponent(next)}`} replace />;
+  }
+
   return (
-    <div className="app-shell">
-      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+    <div className={`app-shell${location.pathname.startsWith("/reports/") ? " editor-focus" : ""}`}>
+      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} user={user} onLogout={logout} />
       <div className="main-area">
         <TopBar
           title={title}
@@ -56,7 +140,6 @@ function AppShell() {
         />
         <main className="page-content">
           <Routes>
-            <Route path="/" element={<LandingPage />} />
             <Route path="/dashboard" element={<DashboardPage notify={notify} />} />
             <Route path="/events/new" element={<NewEventPage notify={notify} />} />
             <Route path="/events/:eventId" element={<WorkspacePage notify={notify} />} />
@@ -65,8 +148,9 @@ function AppShell() {
             <Route path="/archive" element={<ArchivePage notify={notify} />} />
             <Route
               path="/settings"
-              element={<SettingsPage notify={notify} onSettingsChanged={setProviderMode} />}
+              element={<SettingsPage notify={notify} onSettingsChanged={setProviderMode} user={user} />}
             />
+            <Route path="/profile" element={<ProfilePage user={user} notify={notify} onUserChanged={setUser} />} />
           </Routes>
         </main>
       </div>
