@@ -5,13 +5,6 @@
 
 Upload event documents. Verify the facts. Export a structured, editable report.
 
-[![Live app](https://img.shields.io/badge/Live%20App-Vercel-black?logo=vercel)](https://eventscribeai.vercel.app)
-[![API](https://img.shields.io/badge/API-Render-46E3B7?logo=render&logoColor=white)](https://eventscribe-ai-backend.onrender.com/docs)
-![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
-![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
-![RAG](https://img.shields.io/badge/RAG-FAISS-blueviolet)
-
 </div>
 
 ## Links
