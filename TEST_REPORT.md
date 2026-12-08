@@ -221,3 +221,103 @@ The production frontend build succeeds. `vercel.json` rewrites SPA routes to `in
 READY WITH MINOR LIMITATIONS.
 
 The local application completes the release walk, exports real files, and keeps the tested facts inside the uploaded evidence. The remaining limits are the repeated opening sentence in each mock section, repetition in the earlier Groq sample, the React Router advisories, cold-start waiting while the embedding model loads, and deployment items that need approval: Vercel environment, a hosted API, and durable storage for SQLite. The live site is http://localhost:5173/ and the live API is http://127.0.0.1:8000.
+
+## Production validation, 8 December 2026
+
+Frontend: https://eventscribeai.vercel.app  
+Backend: https://eventscribe-ai-backend.onrender.com  
+Commit under test: `83cba78` on `main`.
+
+No product defect found in this pass required a code change. Synthetic events created for the live walk were deleted. Existing events were not opened. Probe accounts remain on the production database because the API has no self-delete for a user. Their passwords are not recorded here.
+
+### Regression
+
+| Suite | Command | Result |
+| --- | --- | --- |
+| Backend | `py -m pytest tests/test_api.py tests/test_groq_once.py -q --tb=line` | 7 passed, 2 VADER warnings, 50.05 s |
+| Frontend | `npm test` in `frontend` | 7 passed, 2 files, Vitest 3.2.4 |
+| Playwright | `npx playwright test` | Not run. `frontend/playwright.config.js` targets http://localhost:5174, and that server was not started |
+
+### Live API walk
+
+One new organizer account, one second account for isolation, and one further account for the demo-seed check. The synthetic seminar was “Synthetic Seminar on Harbour Sensors” at Harbour Hall on 18 April 2026, with a text brief, a two-row attendance sheet, and one feedback row. The event was deleted after the exports were saved locally.
+
+| Check | Result |
+| --- | --- |
+| Anonymous `GET /api/events` | 401 |
+| Invalid bearer token | 401 |
+| `POST /api/events/seed-demo` without a token | 401 |
+| `POST /api/events/seed-demo` as the new organizer | 404 |
+| Register with `role: admin` | 200, role `organizer` |
+| `GET /api/auth/me` and `GET /api/settings` | 200. Provider `groq`, model `openai/gpt-oss-120b`, embedding mode `onnxruntime:sentence-transformers/all-MiniLM-L6-v2-int8`. A key is configured. The saved log does not contain the key or its mask |
+| Organizer `GET /api/exports/backup` | 403 |
+| Second account reads the first account’s event | 404 |
+| Upload `payload.exe` | 400 |
+| Upload brief, attendance, and feedback | 200 in 25.531 s. 3 files, 1 present, 1 feedback response, 2 masked PII values |
+| RAG `tide gauge speaker` | 200 in 0.095 s. 2 hits. Top file `harbour_brief.txt`. Same ONNX mode |
+| Verification | 200. Readiness 82. 3 facts |
+| Template recommendations and catalog | 15 templates. Recommended: Institutional Academic Standard |
+| Full report generation | 200 in 33.264 s. `is_mock` false. Provider `groq`. Model `openai/gpt-oss-120b`. 8 sections |
+| Archive | 200. The new report was the only report for that account |
+| HTML, DOCX, PDF, ZIP | 200. 101,846 / 94,015 / 76,308 / 198,184 bytes. PDF is 5 pages and the PDF and DOCX both contain the title and “Lila” |
+| Delete the synthetic event | 200 |
+
+The report text names Dr. Lila Menon, the tide gauge, Harbour Hall, attendance of 1 present and 1 absent, and the feedback comment. A case-sensitive substring search missed the speaker because the generated text uses a narrow no-break space inside the name. Reading the text confirms the name is present. “ECE” from the spreadsheet is written out as Electronics and Communication Engineering.
+
+Saved files, gitignored under `test-results/production/`: `report.txt`, `harbour.pdf`, `harbour.docx`, `harbour.zip`, `live.json`.
+
+### Browser
+
+Anonymous `https://eventscribeai.vercel.app/dashboard` redirected to `/signin?next=%2Fdashboard`. At 390×844 the landing page and sign-in page had `scrollWidth` 390, so they did not overflow horizontally, and the private navigation was not in the viewport. The landing page still shows “Beyond Documentation. Towards Intelligence.” Screenshots: `production-mobile-landing.png` and `production-mobile-signin.png` in the browser screenshot folder. Authenticated production pages were not clicked in the browser. The API walk above covers the signed-in workflow.
+
+### Lighthouse 12
+
+Headless, `https://eventscribeai.vercel.app/`, fetched 2026-12-08T09:34:23Z.
+
+Reports: `test-results/lighthouse/production-landing.report.html` and `.report.json`.
+
+| Performance | Accessibility | Best practices | SEO |
+| ---: | ---: | ---: | ---: |
+| 91 | 98 | 100 | 100 |
+
+First contentful paint 1.9 s, largest contentful paint 3.0 s, total blocking time 180 ms, cumulative layout shift 0, speed index 2.3 s.
+
+### DeepEval 4.3.7
+
+Judge: local Ollama `llama3.2:latest`. No Groq call was used for judging.
+
+The local mock harness `py tests/run_rag_eval.py` retrieved `coastal_brief.txt` and scored a mock Minimal Professional Report:
+
+| Metric | Score | Threshold 0.5 |
+| --- | ---: | --- |
+| Faithfulness | 0.60 | Pass |
+| Answer relevance | 0.625 | Pass |
+| Hallucination | 1.00 | Pass |
+| Contextual relevancy | 0.875 | Pass |
+
+Local token overlap 0.643. Sentence support 0.778. The relevance reason still says the speaker is missing while the mock text contains Dr. Lila Menon. The unsupported token `04` is the month in the date. JSON: `test-results/rag/rag-eval.json`.
+
+The production Groq report was scored separately against the uploaded brief, attendance, and feedback. The first 2,500 characters were sent to the judge.
+
+| Metric | Score | Threshold 0.5 |
+| --- | ---: | --- |
+| Faithfulness | 1.00 | Pass |
+| Answer relevance | 1.00 | Pass |
+| Hallucination | 0.00 | Fail |
+| Contextual relevancy | 0.67 | Pass |
+
+The hallucination reason says there is a contradiction and does not name the sentence. The faithfulness reason on the same text says there are no contradictions. The local overlap score is 0.096 because the report is much longer than the context string, and the speaker flag is false only because of the narrow no-break space. Calculated figures in the report, including 50 percent attendance and the VADER compound 0.459, were not written into that short context string. JSON: `test-results/production/deepeval.json`.
+
+### Load
+
+Locust did not run. Importing it loads gevent, and Windows Application Control blocked `gevent._local` with “DLL load failed”. No Locust requests-per-second figure is reported.
+
+A separate client loop sent 20 `GET /api/health` requests, 0.4 s apart. 20 returned 200. Client-observed latency, including the network: p50 76.8 ms, p95 96.6 ms, max 139.3 ms. This is not a Locust result.
+
+### Not executed
+
+- Playwright, as noted above.
+- Grafana was not started. Docker is not installed. The dashboard file was checked against the metric names and is described in `MONITORING_REPORT.md`.
+- Render and Vercel dashboard graphs were not opened. Restart history, host CPU percent, and the platform memory chart are not in this report.
+- A 512 MB container limit was not applied locally. Docker is not installed. The production process gauges are in `MONITORING_REPORT.md`.
+- OWASP ZAP and k6 were not run in this pass.
