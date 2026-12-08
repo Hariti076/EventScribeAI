@@ -4,6 +4,18 @@ EventScribe AI turns an academic event and its uploaded documents into an eviden
 
 The production writer is GroqCloud `openai/gpt-oss-120b`. Mock mode generates a stamped draft without an API call. Ollama is available as a local alternative. A separate LoRA notebook is included for an academic experiment and is not used by the API.
 
+## Links
+
+The QR code opens the live app. On 8 December 2026 the app, the repository, the health check, and the API docs each returned HTTP 200.
+
+![QR code for the live app](docs/screenshots/qr.png)
+
+- Live app: https://eventscribeai.vercel.app
+- Repository: https://github.com/Hariti076/EventScribeAI
+- API: https://eventscribe-ai-backend.onrender.com
+- Health check: https://eventscribe-ai-backend.onrender.com/api/health
+- API docs: https://eventscribe-ai-backend.onrender.com/docs
+
 ## Screenshots
 
 ![Landing page](docs/screenshots/landing.png)
