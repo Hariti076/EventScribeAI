@@ -1,13 +1,11 @@
+from __future__ import annotations
+
 from collections import Counter
 import json
 import re
 from pathlib import Path
 from typing import Any
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import pandas as pd
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 
 from ..config import settings
@@ -24,8 +22,14 @@ THEME_STOPWORDS = {
 }
 
 
+def _pandas():
+    import pandas as pd
+    return pd
+
+
 def compute_event_analytics(event_id: str) -> dict[str, Any]:
     """Deterministic Python analytics from uploaded CSV/XLSX & schedule documents + matplotlib charts."""
+    pd = _pandas()
     with db_session() as conn:
         docs = [
             dict(r)
@@ -187,6 +191,7 @@ def _extract_common_themes(comments: list[str], top_n: int = 6) -> list[dict[str
 
 
 def _analyze_feedback_df(df: pd.DataFrame, filename: str) -> dict[str, Any]:
+    pd = _pandas()
     df = df.dropna(how="all").copy()
     cols_lower = {str(c).strip().lower(): c for c in df.columns}
     response_count = int(len(df))
@@ -293,6 +298,13 @@ def _extract_timeline(text: str, source_file: str) -> list[dict[str, str]]:
     return items
 
 
+def _pyplot():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    return plt
+
+
 def _render_attendance_chart(event_id: str, att: dict[str, Any]) -> str | None:
     by_dept = att.get("by_department") or {}
     if by_dept:
@@ -308,6 +320,7 @@ def _render_attendance_chart(event_id: str, att: dict[str, Any]) -> str | None:
     else:
         return None
 
+    plt = _pyplot()
     fig, ax = plt.subplots(figsize=(6.2, 3.1), dpi=160)
     bars = ax.bar(labels, values, color=colors, width=0.5)
     ax.set_title(title, fontsize=11, fontweight="bold", color="#1A202C")
@@ -331,6 +344,7 @@ def _render_feedback_chart(event_id: str, fb: dict[str, Any]) -> str | None:
     if sum(sc.values()) == 0 and not rdist:
         return None
 
+    plt = _pyplot()
     fig, axes = plt.subplots(1, 2, figsize=(8.4, 3.1), dpi=160)
 
     # Panel 1: VADER Sentiment

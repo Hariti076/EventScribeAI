@@ -15,6 +15,7 @@ from .metrics import observe_request, render_metrics
 from .db import init_db
 from .routers import analytics, auth, documents, events, exports, reports, settings as settings_router, templates, verification
 from .services.security import decode_access_token
+from .services.embedder import EmbeddingError
 from .services.seed import assign_unowned_events, seed_demo_data
 from .services.template_service import seed_builtin_templates
 
@@ -103,6 +104,11 @@ app.include_router(templates.router)
 app.include_router(reports.router)
 app.include_router(exports.router)
 app.include_router(settings_router.router)
+
+
+@app.exception_handler(EmbeddingError)
+async def embedding_unavailable(_request: Request, exc: EmbeddingError):
+    return JSONResponse({"detail": str(exc)}, status_code=503)
 
 
 @app.get("/api/health")

@@ -4,6 +4,7 @@ import { api } from "../api/client";
 
 export default function SettingsPage({ notify, onSettingsChanged, user }) {
   const [data, setData] = useState(null);
+  const [loadError, setLoadError] = useState("");
   const [provider, setProvider] = useState("mock");
   const [model, setModel] = useState("openai/gpt-oss-120b");
   const [availableModels, setAvailableModels] = useState([]);
@@ -17,6 +18,7 @@ export default function SettingsPage({ notify, onSettingsChanged, user }) {
   const restoreRef = useRef(null);
 
   const loadSettings = async () => {
+    setLoadError("");
     try {
       const res = await api.getSettings();
       setData(res);
@@ -26,6 +28,7 @@ export default function SettingsPage({ notify, onSettingsChanged, user }) {
       setOllamaUrl(res.ollama_base_url || "http://127.0.0.1:11434");
       setOllamaModel(res.ollama_model || "llama3.2:latest");
     } catch (err) {
+      setLoadError(err.message);
       notify(err.message, "error");
     }
   };
@@ -94,7 +97,20 @@ export default function SettingsPage({ notify, onSettingsChanged, user }) {
     }
   };
 
-  if (!data) return <div className="card">Loading settings...</div>;
+  if (!data) {
+    return (
+      <div className="card">
+        {loadError ? (
+          <>
+            <p style={{ marginTop: 0 }}>{loadError}</p>
+            <button type="button" className="btn btn-secondary" onClick={loadSettings}>Try again</button>
+          </>
+        ) : (
+          "Loading settings..."
+        )}
+      </div>
+    );
+  }
   const usage = data.ai_usage_summary || {};
   const ollama = data.ollama_status || {};
 

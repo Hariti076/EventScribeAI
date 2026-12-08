@@ -8,12 +8,8 @@ from typing import Any
 
 import numpy as np
 
-try:
-    import faiss as _faiss
-except Exception:
-    _faiss = None
-
 from ..config import settings
+from .embedder import MODEL_MARK
 from ..db import db_session
 from .embedder import embedder
 
@@ -44,11 +40,43 @@ class VectorStore(ABC):
         ...
 
 
+_faiss = None
+_faiss_checked = False
+
+
+def _faiss_lib():
+    """Import FAISS on first retrieval, not while the API process is starting."""
+    global _faiss, _faiss_checked
+    if not _faiss_checked:
+        _faiss_checked = True
+        try:
+            import faiss as module
+
+            if hasattr(module, "omp_set_num_threads"):
+                module.omp_set_num_threads(1)
+            _faiss = module
+        except Exception:
+            _faiss = None
+    return _faiss
+
+
 class FaissVectorStore(VectorStore):
     """Per-event FAISS IndexFlatIP (cosine similarity via normalized vectors), rebuilt from SQLite chunks."""
 
     def _index_path(self, event_id: str) -> Path:
         return settings.vectors_dir / f"{event_id}.faiss"
+
+    def _mark_path(self, event_id: str) -> Path:
+        return settings.vectors_dir / f"{event_id}.model"
+
+    def _index_compatible(self, event_id: str, index) -> bool:
+        mark = self._mark_path(event_id)
+        if not mark.exists() or mark.read_text(encoding="utf-8").strip() != MODEL_MARK:
+            return False
+        return int(getattr(index, "d", 0)) == embedder.dimension
+
+    def _write_mark(self, event_id: str) -> None:
+        self._mark_path(event_id).write_text(MODEL_MARK, encoding="utf-8")
 
     def _fetch_event_chunks(self, event_id: str) -> list[dict[str, Any]]:
         with db_session() as conn:
@@ -73,21 +101,23 @@ class FaissVectorStore(VectorStore):
         idx_path = self._index_path(event_id)
         npy_path = self._npy_path(event_id)
         if not chunks:
-            if idx_path.exists():
-                idx_path.unlink()
-            if npy_path.exists():
-                npy_path.unlink()
+            for path in (idx_path, npy_path, self._mark_path(event_id)):
+                if path.exists():
+                    path.unlink()
             return 0
 
         texts = [c["text"] for c in chunks]
         vectors = embedder.encode(texts)
-        if _faiss is not None:
+        faiss_mod = _faiss_lib()
+        if faiss_mod is not None:
             dim = vectors.shape[1]
-            index = _faiss.IndexFlatIP(dim)
+            index = faiss_mod.IndexFlatIP(dim)
             index.add(vectors)
-            _faiss.write_index(index, str(idx_path))
+            faiss_mod.write_index(index, str(idx_path))
+            self._write_mark(event_id)
         else:
             np.save(str(npy_path), vectors)
+            self._write_mark(event_id)
         return len(chunks)
 
     def search(
@@ -104,24 +134,27 @@ class FaissVectorStore(VectorStore):
         q_vec = embedder.encode([query])
         fetch_k = min(max(top_k * 3, 12), len(chunks))
 
-        if _faiss is not None:
+        faiss_mod = _faiss_lib()
+        if faiss_mod is not None:
             idx_path = self._index_path(event_id)
             if not idx_path.exists():
                 self.rebuild_event_index(event_id)
             if not idx_path.exists():
                 return []
-            index = _faiss.read_index(str(idx_path))
-            if index.ntotal != len(chunks):
+            index = faiss_mod.read_index(str(idx_path))
+            if index.ntotal != len(chunks) or not self._index_compatible(event_id, index):
                 self.rebuild_event_index(event_id)
-                index = _faiss.read_index(str(idx_path))
+                index = faiss_mod.read_index(str(idx_path))
             scores, indices = index.search(q_vec, fetch_k)
             raw_pairs = list(zip(scores[0], indices[0]))
         else:
             npy_path = self._npy_path(event_id)
             if not npy_path.exists():
                 self.rebuild_event_index(event_id)
+            mark = self._mark_path(event_id)
             mat = np.load(str(npy_path))
-            if len(mat) != len(chunks):
+            mark_ok = mark.exists() and mark.read_text(encoding="utf-8").strip() == MODEL_MARK
+            if len(mat) != len(chunks) or not mark_ok or mat.shape[1] != embedder.dimension:
                 self.rebuild_event_index(event_id)
                 mat = np.load(str(npy_path))
             sims = (mat @ q_vec[0]).tolist()

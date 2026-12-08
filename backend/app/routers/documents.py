@@ -194,7 +194,7 @@ async def upload_documents(event_id: str, files: list[UploadFile] = File(...), u
 def rag_search(event_id: str, q: str = Query(..., min_length=2), top_k: int = 6, section_id: str | None = None, user: dict = Depends(get_current_user)):
     require_event(event_id, user)
     results = vector_store.search(event_id, q, top_k=top_k, section_id=section_id)
-    return {"query": q, "embedding_mode": embedder.mode, "results": results}
+    return {"query": q, "embedding_mode": embedder.status, "results": results}
 
 
 @router.get("/chunk/{chunk_id}")

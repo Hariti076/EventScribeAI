@@ -602,7 +602,7 @@ def fetch_groq_models(api_key: str | None = None) -> tuple[list[dict[str, str]],
     if not key:
         return DEFAULT_GROQ_MODELS, "default_list"
     try:
-        client = OpenAI(api_key=key, base_url=settings.groq_base_url)
+        client = OpenAI(api_key=key, base_url=settings.groq_base_url, timeout=8.0)
         resp = client.models.list()
         models = []
         seen = set()

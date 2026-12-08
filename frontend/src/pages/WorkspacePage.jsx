@@ -33,6 +33,7 @@ export default function WorkspacePage({ notify }) {
   const [verification, setVerification] = useState({ facts: [], contradictions: [], readiness: null });
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
 
@@ -54,6 +55,7 @@ export default function WorkspacePage({ notify }) {
 
   const loadWorkspace = async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const [evRes, docRes, verRes, tplRes, setRes] = await Promise.all([
         api.getEvent(eventId),
@@ -75,6 +77,7 @@ export default function WorkspacePage({ notify }) {
         setReportLength(chosen.default_length || "standard");
       }
     } catch (err) {
+      setLoadError(err.message);
       notify(err.message, "error");
     } finally {
       setLoading(false);
@@ -208,7 +211,12 @@ export default function WorkspacePage({ notify }) {
     return <div className="card">Loading event workspace...</div>;
   }
   if (!event) {
-    return <div className="card">Event not found.</div>;
+    return (
+      <div className="card">
+        <p style={{ marginTop: 0 }}>{loadError || "Event not found."}</p>
+        {loadError ? <button type="button" className="btn btn-secondary" onClick={loadWorkspace}>Try again</button> : null}
+      </div>
+    );
   }
 
   const analytics = event.analytics || {};

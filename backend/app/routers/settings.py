@@ -62,7 +62,7 @@ def get_settings(user: dict = Depends(get_current_user)):
             "primary_color": s_map.get("primary_color", "#1E3A5F"),
             "accent_color": s_map.get("accent_color", "#2B6CB0"),
         },
-        "embedding_mode": embedder.mode,
+        "embedding_mode": embedder.status,
         "ai_usage_summary": dict(agg) if agg else {},
         "recent_usage_logs": usage_rows,
     }

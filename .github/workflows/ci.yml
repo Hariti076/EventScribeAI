@@ -14,9 +14,7 @@ jobs:
           python-version: "3.12"
       - name: Install backend dependencies
         working-directory: backend
-        run: |
-          pip install --extra-index-url https://download.pytorch.org/whl/cpu torch
-          pip install -r requirements.txt
+        run: pip install -r requirements.txt
       - name: API tests
         working-directory: backend
         run: python -m pytest tests/test_api.py -q --tb=line

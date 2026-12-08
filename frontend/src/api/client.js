@@ -34,19 +34,33 @@ function withToken(url) {
 }
 
 async function request(path, options = {}) {
+  const { timeoutMs = 20000, ...fetchOptions } = options;
   const token = getToken();
-  const headers = { ...(options.headers || {}) };
+  const headers = { ...(fetchOptions.headers || {}) };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  if (!(options.body instanceof FormData) && !headers["Content-Type"]) {
+  if (!(fetchOptions.body instanceof FormData) && !headers["Content-Type"]) {
     headers["Content-Type"] = "application/json";
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...fetchOptions,
+      headers,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      throw new Error("The request timed out. The server may be busy or restarting. Try again.");
+    }
+    throw new Error("Could not reach the server. It may be restarting. Try again in a moment.");
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
@@ -96,7 +110,7 @@ export const api = {
   uploadDocuments: (eventId, files) => {
     const fd = new FormData();
     files.forEach((f) => fd.append("files", f));
-    return request(`/api/documents/upload/${eventId}`, { method: "POST", body: fd });
+    return request(`/api/documents/upload/${eventId}`, { method: "POST", body: fd, timeoutMs: 120000 });
   },
   searchEvidence: (eventId, q) =>
     request(`/api/documents/search/${eventId}?q=${encodeURIComponent(q)}`),
@@ -108,7 +122,7 @@ export const api = {
       body: JSON.stringify({ doc_category: docCategory }),
     }),
   reprocessDocuments: (eventId) =>
-    request(`/api/documents/reprocess/${eventId}`, { method: "POST" }),
+    request(`/api/documents/reprocess/${eventId}`, { method: "POST", timeoutMs: 120000 }),
 
   // Verification
   getVerification: (eventId) => request(`/api/verification/${eventId}`),
@@ -123,7 +137,7 @@ export const api = {
     }),
 
   // Analytics
-  computeAnalytics: (eventId) => request(`/api/analytics/${eventId}/compute`, { method: "POST" }),
+  computeAnalytics: (eventId) => request(`/api/analytics/${eventId}/compute`, { method: "POST", timeoutMs: 60000 }),
 
   // Templates
   listTemplates: () => request("/api/templates"),
@@ -151,11 +165,11 @@ export const api = {
     request(eventId ? `/api/reports?event_id=${encodeURIComponent(eventId)}` : "/api/reports"),
   getReport: (reportId) => request(`/api/reports/${reportId}`),
   generateReport: (payload) =>
-    request("/api/reports/generate", { method: "POST", body: JSON.stringify(payload) }),
+    request("/api/reports/generate", { method: "POST", body: JSON.stringify(payload), timeoutMs: 180000 }),
   saveReport: (reportId, payload) =>
     request(`/api/reports/${reportId}`, { method: "PUT", body: JSON.stringify(payload) }),
   regenerateSection: (reportId, payload) =>
-    request(`/api/reports/${reportId}/regenerate-section`, { method: "POST", body: JSON.stringify(payload) }),
+    request(`/api/reports/${reportId}/regenerate-section`, { method: "POST", body: JSON.stringify(payload), timeoutMs: 120000 }),
   restoreVersion: (reportId, versionNumber) =>
     request(`/api/reports/${reportId}/restore-version/${versionNumber}`, { method: "POST" }),
   deleteReport: (reportId) => request(`/api/reports/${reportId}`, { method: "DELETE" }),
