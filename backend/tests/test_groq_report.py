@@ -46,6 +46,7 @@ def _live_settings() -> dict[str, str]:
 def isolated_client(tmp_path):
     settings.data_dir = str(tmp_path)
     settings.sqlite_path = str(tmp_path / "groq-report.db")
+    settings.eventscribe_env = "development"
     with TestClient(app) as client:
         login = client.post(
             "/api/auth/login",

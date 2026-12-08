@@ -55,7 +55,7 @@ npm run dev
 
 Open http://localhost:5173. The Vite development server proxies `/api` to http://127.0.0.1:8000, so `VITE_API_URL` can stay empty during local development. A production build reads `VITE_API_URL` at build time and does not use that proxy.
 
-Seeded local accounts:
+Local demo accounts are created only when `EVENTSCRIBE_ENV=development`:
 
 - `organizer@eventscribe.local` / `demo1234`
 - `admin@eventscribe.local` / `admin1234`
@@ -127,7 +127,8 @@ Set these environment variables in Render. Do not commit the secret values.
 | `LLM_PROVIDER` | `groq` |
 | `GROQ_MODEL` | `openai/gpt-oss-120b` |
 | `GROQ_API_KEY` | GroqCloud key from the host secret store |
-| `JWT_SECRET` | Long random signing secret |
+| `EVENTSCRIBE_ENV` | `production`. This disables demo accounts and the sample event. |
+| `JWT_SECRET` | Unique secret of at least 32 characters. The Blueprint generates one. |
 | `CORS_ORIGINS` | The exact Vercel origin, for example `https://your-project.vercel.app`. Add more origins separated by commas. |
 | `DATA_DIR` | `/var/data` |
 | `SQLITE_PATH` | `/var/data/eventscribe.db` |

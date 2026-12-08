@@ -21,9 +21,11 @@ from .services.template_service import seed_builtin_templates
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    settings.require_secure_jwt()
     init_db()
     seed_builtin_templates()
-    seed_demo_data(force=False)
+    if settings.demo_seed_enabled:
+        seed_demo_data(force=False)
     assign_unowned_events()
     yield
 

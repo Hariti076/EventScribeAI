@@ -92,6 +92,8 @@ def create_event(payload: EventCreate, user: dict = Depends(get_current_user)):
 
 @router.post("/seed-demo")
 def trigger_demo_seed(user: dict = Depends(get_current_user)):
+    if not settings.demo_seed_enabled:
+        raise HTTPException(status_code=404, detail="Not found")
     res = seed_demo_data(force=True, owner_user_id=user["id"])
     return {"seeded": True, **(res or {})}
 

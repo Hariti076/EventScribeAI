@@ -20,6 +20,7 @@ def client(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("es_data")
     settings.data_dir = str(tmp)
     settings.sqlite_path = str(tmp / "test.db")
+    settings.eventscribe_env = "development"
     with TestClient(app) as c:
         login = c.post(
             "/api/auth/login",
@@ -429,3 +430,46 @@ def test_template_catalog_college_upload_and_owner_privacy(client: TestClient):
     assert template_id not in {item["id"] for item in visible.json()["templates"]}
     assert client.delete(f"/api/templates/{template_id}", headers=headers).status_code == 404
     assert client.delete(f"/api/templates/{template_id}").status_code == 200
+
+
+def test_production_rejects_placeholder_jwt_and_hides_demo_seed(client: TestClient):
+    from app.config import Settings
+
+    production = Settings(
+        eventscribe_env="production",
+        jwt_secret="eventscribe-local-dev-secret-change-in-production",
+    )
+    assert production.demo_seed_enabled is False
+    with pytest.raises(RuntimeError):
+        production.require_secure_jwt()
+
+    configured = Settings(eventscribe_env="production", jwt_secret="p" * 40)
+    configured.require_secure_jwt()
+    assert configured.demo_seed_enabled is False
+
+    development = Settings(
+        eventscribe_env="development",
+        jwt_secret="eventscribe-local-dev-secret-change-in-production",
+    )
+    development.require_secure_jwt()
+    assert development.demo_seed_enabled is True
+
+    previous = settings.eventscribe_env
+    settings.eventscribe_env = "production"
+    try:
+        hidden = client.post("/api/events/seed-demo")
+        assert hidden.status_code == 404
+        registered = client.post(
+            "/api/auth/register",
+            json={"email": "prod.user@example.com", "name": "Prod User", "password": "Report123", "role": "admin"},
+        )
+        assert registered.status_code == 200
+        assert registered.json()["user"]["role"] == "organizer"
+        logged_in = client.post(
+            "/api/auth/login",
+            json={"email": "prod.user@example.com", "password": "Report123"},
+        )
+        assert logged_in.status_code == 200
+        assert logged_in.json()["user"]["role"] == "organizer"
+    finally:
+        settings.eventscribe_env = previous
