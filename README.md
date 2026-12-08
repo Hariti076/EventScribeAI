@@ -4,6 +4,16 @@ EventScribe AI turns an academic event and its uploaded documents into an eviden
 
 The production writer is GroqCloud `openai/gpt-oss-120b`. Mock mode generates a stamped draft without an API call. Ollama is available as a local alternative. A separate LoRA notebook is included for an academic experiment and is not used by the API.
 
+## Screenshots
+
+![Landing page](docs/screenshots/landing.png)
+
+![Sign in](docs/screenshots/sign-in.png)
+
+![Workspace dashboard](docs/screenshots/dashboard.png)
+
+![Report editor](docs/screenshots/editor.png)
+
 ## Features
 
 - Accounts, sessions, and per-user events, documents, and reports
