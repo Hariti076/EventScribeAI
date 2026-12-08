@@ -65,7 +65,7 @@ export default function DashboardPage({ notify }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Workspace Dashboard</h1>
+          <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600 }}>Workspace Dashboard</h1>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-secondary)" }}>
             Manage institutional events, evidence readiness, and generated reports.
           </p>

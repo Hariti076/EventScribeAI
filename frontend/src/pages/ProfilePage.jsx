@@ -31,7 +31,7 @@ export default function ProfilePage({ user, notify, onUserChanged }) {
 
   return (
     <form className="card" style={{ maxWidth: 560 }} onSubmit={save}>
-      <h1 style={{ margin: "0 0 8px", fontSize: 22 }}>Your profile</h1>
+      <h1 style={{ margin: "0 0 8px", fontSize: 28, fontWeight: 600 }}>Your profile</h1>
       <p style={{ margin: "0 0 16px", color: "var(--text-secondary)", fontSize: 14 }}>
         {user?.email} · {user?.role}
       </p>

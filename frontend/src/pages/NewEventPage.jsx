@@ -56,7 +56,7 @@ export default function NewEventPage({ notify }) {
   return (
     <div style={{ maxWidth: 880, margin: "0 auto" }}>
       <div style={{ marginBottom: 18 }}>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Create New Event Report</h1>
+        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600 }}>Create New Event Report</h1>
         <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-secondary)" }}>
           Step 1: Enter structured event details. Any unknown fields can be auto-filled later from uploaded documents.
         </p>

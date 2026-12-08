@@ -1,20 +1,28 @@
 :root {
-  --bg-app: #f6f7f5;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f3f5f4;
-  --bg-sidebar: #0f1f33;
-  --bg-sidebar-hover: #173049;
-  --bg-sidebar-active: #1e3d5c;
+  --oxford: #02122f;
+  --storm: #23354d;
+  --steel: #495b7d;
+  --frost: #8ba3c5;
+  --moonlight: #f0ecdd;
+  --white: #ffffff;
+  --ivory: #faf9f5;
 
-  --text-primary: #0f1f33;
-  --text-secondary: #3e4c59;
-  --text-muted: #3e4c59;
-  --text-on-dark: #e7eef4;
+  --bg-app: var(--ivory);
+  --bg-surface: var(--white);
+  --bg-subtle: #f4f1e8;
+  --bg-sidebar: var(--oxford);
+  --bg-sidebar-hover: #0c2248;
+  --bg-sidebar-active: var(--storm);
 
-  --brand-primary: #0f766e;
-  --brand-primary-hover: #0c5f59;
-  --brand-accent: #0f766e;
-  --brand-tint: #e7f6f4;
+  --text-primary: var(--oxford);
+  --text-secondary: var(--storm);
+  --text-muted: var(--steel);
+  --text-on-dark: var(--moonlight);
+
+  --brand-primary: var(--oxford);
+  --brand-primary-hover: var(--storm);
+  --brand-accent: var(--storm);
+  --brand-tint: #e7eef8;
 
   --status-success-bg: #ecfdf5;
   --status-success-text: #047857;
@@ -23,20 +31,20 @@
   --status-error-bg: #fef2f2;
   --status-error-text: #b91c1c;
 
-  --border-light: #e3e8e6;
-  --border-medium: #d5ddd9;
+  --border-light: #e4e0d4;
+  --border-medium: #d4d0c4;
 
-  --shadow-sm: 0 1px 2px rgba(15, 31, 51, 0.04);
-  --shadow-md: 0 6px 16px rgba(15, 31, 51, 0.06);
+  --shadow-sm: 0 1px 2px rgba(2, 18, 47, 0.06);
+  --shadow-md: 0 10px 28px rgba(2, 18, 47, 0.08);
 
   --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 12px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
 
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-display: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
   --font-serif: Georgia, "Times New Roman", Times, serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
-  --control-h: 40px;
+  --control-h: 42px;
 }

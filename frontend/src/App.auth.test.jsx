@@ -35,9 +35,9 @@ describe("public and private routes", () => {
 
   it("keeps the landing page outside the application sidebar", async () => {
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "From information to impact." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Beyond Documentation. Towards Intelligence." })).toBeInTheDocument();
     expect(document.querySelector(".sidebar")).toBeNull();
-    expect(screen.getByRole("link", { name: "Sign In" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Sign In" }).length).toBeGreaterThan(0);
   });
 
   it("rejects a sign-up password that does not match", async () => {

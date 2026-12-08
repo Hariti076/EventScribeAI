@@ -101,7 +101,7 @@ export default function SettingsPage({ notify, onSettingsChanged, user }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <div>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Settings, AI Providers &amp; Backup</h1>
+        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600 }}>Settings, AI Providers &amp; Backup</h1>
         <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-secondary)" }}>
           Configure GroqCloud API (primary AI), Ollama Local AI (free local Llama 3.2), or deterministic Mock Mode, test connectivity, and manage backups.
         </p>

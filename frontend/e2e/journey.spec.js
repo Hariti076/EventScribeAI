@@ -94,7 +94,7 @@ test("registration through PDF and DOCX export", async ({ page }, testInfo) => {
 
 test("public pages fit the viewport", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "From information to impact." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Beyond Documentation. Towards Intelligence." })).toBeVisible();
   await expect(page.locator(".sidebar")).toHaveCount(0);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);

@@ -17,8 +17,8 @@ export default function Toast({ toast, onDismiss }) {
         gap: 10,
         padding: "12px 16px",
         borderRadius: 10,
-        background: isErr ? "#991b1b" : "#0f1f33",
-        color: "#fff",
+        background: isErr ? "#991b1b" : "#02122f",
+        color: "#f0ecdd",
         boxShadow: "0 10px 24px rgba(15, 23, 42, 0.25)",
         fontSize: 13.5,
         maxWidth: 420,
@@ -29,7 +29,7 @@ export default function Toast({ toast, onDismiss }) {
       <button
         type="button"
         onClick={onDismiss}
-        style={{ background: "none", border: "none", color: "#cbd5e1", cursor: "pointer", padding: 2 }}
+        style={{ background: "none", border: "none", color: "#f0ecdd", cursor: "pointer", padding: 2 }}
       >
         <X size={15} />
       </button>

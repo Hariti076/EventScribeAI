@@ -48,7 +48,7 @@ export default function ArchivePage({ notify }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <div>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Report History &amp; Archive</h1>
+        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600 }}>Report History &amp; Archive</h1>
         <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-secondary)" }}>
           Browse, edit, and export saved drafts and finalized institutional reports.
         </p>

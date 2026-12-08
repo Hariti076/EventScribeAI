@@ -12,6 +12,12 @@ class TestIntersectionObserver {
 }
 
 window.IntersectionObserver = TestIntersectionObserver;
+window.matchMedia = (query) => ({
+  matches: false,
+  media: query,
+  addEventListener() {},
+  removeEventListener() {},
+});
 
 afterEach(() => {
   cleanup();

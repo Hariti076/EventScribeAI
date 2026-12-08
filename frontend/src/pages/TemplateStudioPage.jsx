@@ -236,7 +236,7 @@ export default function TemplateStudioPage({ notify }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <div>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Smart Template Studio</h1>
+        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600 }}>Smart Template Studio</h1>
         <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-secondary)" }}>
           Choose a standard outline, upload a college template, or build your own. Formatting does not call the model, and uploaded files are not added to event evidence.
         </p>

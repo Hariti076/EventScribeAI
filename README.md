@@ -105,30 +105,42 @@ Set this environment variable before the build:
 
 Leave it unset only for local `npm run dev`. A production build with an empty value calls `/api` on the Vercel domain, where FastAPI is not running.
 
-### Backend host
+### Render backend
 
-From `backend`, with the same virtual environment you use locally:
+`render.yaml` describes a Docker web service. In the Render dashboard, create a Blueprint from this repository, or create a Web Service with these settings:
+
+| Setting | Value |
+| --- | --- |
+| Root directory | Repository root |
+| Runtime | Docker |
+| Dockerfile path | `backend/Dockerfile` |
+| Docker context | `backend` |
+| Plan | Starter or higher. A persistent disk is not available on the free plan. |
+| Health check path | `/api/health` |
+| Disk mount | `/var/data` |
+| Start command | The image command. It listens on `$PORT`, or port 8000 when `PORT` is unset. |
+
+Set these environment variables in Render. Do not commit the secret values.
+
+| Name | Value |
+| --- | --- |
+| `LLM_PROVIDER` | `groq` |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` |
+| `GROQ_API_KEY` | GroqCloud key from the host secret store |
+| `JWT_SECRET` | Long random signing secret |
+| `CORS_ORIGINS` | The exact Vercel origin, for example `https://your-project.vercel.app`. Add more origins separated by commas. |
+| `DATA_DIR` | `/var/data` |
+| `SQLITE_PATH` | `/var/data/eventscribe.db` |
+| `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` |
+
+`GET /api/health` returns `{"status":"ok","service":"eventscribe-ai-backend"}`. Interactive API docs are at `/docs`.
+
+SQLite, uploaded documents, generated reports, charts, and FAISS indexes are files under `DATA_DIR`. Render must keep that directory on the mounted disk. An ephemeral container disk loses them when the instance stops. This release does not replace SQLite. A local process can still run with:
 
 ```powershell
 py -m pip install -r requirements.txt
 py -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
-
-Required production environment variables:
-
-| Name | Purpose |
-| --- | --- |
-| `GROQ_API_KEY` | GroqCloud key. Prefer the host secret store. |
-| `GROQ_MODEL` | `openai/gpt-oss-120b` |
-| `LLM_PROVIDER` | `groq` for production writing, or `mock` for a no-cost draft |
-| `JWT_SECRET` | Long random signing secret |
-| `CORS_ORIGINS` | The Vercel site origin, comma-separated if you have more than one |
-| `DATA_DIR` | Directory for SQLite, uploads, exports, charts, and FAISS indexes |
-| `SQLITE_PATH` | Path to `eventscribe.db` inside that directory |
-
-`GET /api/health` returns `{"status":"ok","service":"eventscribe-ai-backend"}`. Interactive API docs are at `/docs`.
-
-SQLite, uploaded documents, generated reports, and FAISS indexes are files. The host must keep `DATA_DIR` on a persistent disk. An ephemeral container disk loses them when the instance stops. This release does not replace SQLite. `render.yaml` and `backend/Dockerfile` describe one container shape. Settings can also export and restore a workspace ZIP.
 
 ## Known limitations
 

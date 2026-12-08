@@ -1,37 +1,97 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { BarChart3, FileOutput, ScanSearch, ShieldCheck, Upload } from "lucide-react";
 import Wordmark from "../components/public/Wordmark";
-import HeroAssembly from "../components/public/HeroAssembly";
-import ScrollStory from "../components/public/ScrollStory";
 import MiniReport from "../components/public/MiniReport";
-import { DEMO_NOTICE, STANDARD_TEMPLATES } from "../components/public/catalogPreview";
+import { STANDARD_TEMPLATES } from "../components/public/catalogPreview";
 
 const NAV = [
-  ["Product", "#product"],
-  ["How It Works", "#how-it-works"],
+  ["Features", "#features"],
+  ["How It Works", "#workflow"],
   ["Templates", "#templates"],
-  ["Sample Reports", "#sample-report"],
 ];
+
+const OCCASIONS = [
+  ["Workshops", "Technical Workshop Report"],
+  ["Seminars", "Seminar Report"],
+  ["Conferences", "Conference Report"],
+  ["Faculty Development Programs", "Faculty Development Program Report"],
+  ["Hackathons", "Hackathon Report"],
+  ["Institutional events", "Institutional Academic Standard"],
+];
+
+const STAGES = [
+  {
+    icon: Upload,
+    title: "Upload Documents",
+    text: "Schedules, attendance sheets, feedback files, and speaker notes enter one event workspace.",
+  },
+  {
+    icon: ScanSearch,
+    title: "Understand Context",
+    text: "The draft is written from the passages in those files, section by section.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Verify Evidence",
+    text: "Each fact stays attached to a source. Conflicts and missing fields stay visible.",
+  },
+  {
+    icon: BarChart3,
+    title: "Analyze Insights",
+    text: "Attendance and feedback charts are calculated from the uploaded sheets.",
+  },
+  {
+    icon: FileOutput,
+    title: "Generate Reports",
+    text: "The finished report can be edited, then exported as PDF, DOCX, HTML, or ZIP.",
+  },
+];
+
+function useInView(threshold = 0.28, { once = true } = {}) {
+  const ref = useRef(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || (once && seen)) return undefined;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      setSeen(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setSeen(true);
+        if (once) observer.disconnect();
+      } else if (!once) {
+        setSeen(false);
+      }
+    }, { threshold });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [once, seen, threshold]);
+  return [ref, seen];
+}
 
 export default function LandingPage({ authed = false, onLogout }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [selected, setSelected] = useState(0);
-  const [page, setPage] = useState(0);
-  const template = STANDARD_TEMPLATES[selected];
-  const sheet = template.pages[page];
+  const [heroRef, heroLive] = useInView(0.2, { once: false });
+  const [flowRef, flowLive] = useInView(0.35);
+  const [transformRef, transformLive] = useInView(0.3);
+  const [featureRef, featureLive] = useInView(0.2, { once: false });
   const createHref = authed ? "/events/new" : "/signup";
   const studioHref = authed ? "/templates" : "/signin?next=%2Ftemplates";
+  const workspaceHref = authed ? "/dashboard" : "/signin?next=%2Fdashboard";
+  const templates = OCCASIONS.map(([label, name]) => ({
+    label,
+    template: STANDARD_TEMPLATES.find((item) => item.name === name),
+  })).filter((item) => item.template);
 
-  const chooseTemplate = (index) => {
-    setSelected(index);
-    setPage(0);
-    document.getElementById("sample-report")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
+  const closeMenu = () => setMenuOpen(false);
 
   return (
     <div className="marketing">
       <header className="site-nav">
-        <Link to="/" aria-label="EventScribe AI home"><Wordmark light /></Link>
+        <Link to="/" aria-label="EventScribe AI home" onClick={closeMenu}><Wordmark light /></Link>
         <button
           type="button"
           className="btn btn-secondary nav-toggle"
@@ -44,204 +104,231 @@ export default function LandingPage({ authed = false, onLogout }) {
         <div id="site-menu" className={`nav-panel${menuOpen ? " is-open" : ""}`}>
           <nav className="site-links" aria-label="Product">
             {NAV.map(([label, href]) => (
-              <a key={label} href={href} onClick={() => setMenuOpen(false)}>{label}</a>
+              <a key={label} href={href} onClick={closeMenu}>{label}</a>
             ))}
           </nav>
           <div className="site-actions">
             {authed ? (
               <>
-                <Link to="/dashboard" className="btn btn-secondary" onClick={() => setMenuOpen(false)}>Dashboard</Link>
+                <Link to="/dashboard" className="btn btn-secondary" onClick={closeMenu}>Dashboard</Link>
                 <button type="button" className="btn btn-primary" onClick={onLogout}>Log out</button>
               </>
             ) : (
               <>
-                <Link to="/signin" className="btn btn-secondary" onClick={() => setMenuOpen(false)}>Sign In</Link>
-                <Link to="/signup" className="btn btn-primary" onClick={() => setMenuOpen(false)}>Get Started</Link>
+                <Link to="/signin" className="btn btn-secondary" onClick={closeMenu}>Sign In</Link>
+                <Link to="/signup" className="btn btn-primary" onClick={closeMenu}>Get Started</Link>
               </>
             )}
           </div>
         </div>
       </header>
 
-      <section className="hero-dark">
+      <section className="hero" ref={heroRef}>
         <div className="hero-copy">
-          <p className="eyebrow">Institutional documentation</p>
-          <h1>From information to impact.</h1>
-          <p className="hero-support-title">Every event. Professionally documented.</p>
+          <p className="eyebrow">Intelligent institutional reporting</p>
+          <h1>
+            <span className="line-light">Beyond Documentation.</span>{" "}
+            <span className="line-frost">Towards Intelligence.</span>
+          </h1>
           <p className="hero-lede">
-            Turn event details, documents, attendance records, and feedback into verified, professionally formatted institutional reports.
+            Transform event information into precise, evidence-backed reports — thoughtfully crafted for academic excellence.
           </p>
           <div className="hero-actions">
-            <Link to={createHref} className="btn btn-primary">Create Your First Report</Link>
-            <a href="#sample-report" className="btn btn-secondary">Explore Sample Report</a>
+            <Link to={createHref} className="btn btn-moon">Create a Report</Link>
+            <a href="#workflow" className="btn btn-ghost">Explore Workflow</a>
           </div>
         </div>
-        <HeroAssembly />
-      </section>
-
-      <section className="band band-ivory" id="product">
-        <div className="intro-grid">
-          <div>
-            <p className="eyebrow">Product</p>
-            <h2>A report that can be checked against the file it came from.</h2>
-          </div>
-          <div className="intro-points">
-            <article>
-              <span>01</span>
-              <h3>Fifteen standard templates</h3>
-              <p>Academic, workshop, lab, seminar, conference, internship, visit, and executive outlines, each with its own sections.</p>
-            </article>
-            <article>
-              <span>02</span>
-              <h3>College format</h3>
-              <p>Upload a DOCX, PDF, HTML, or TXT reference. DOCX keeps the most formatting. PDF and TXT contribute headings.</p>
-            </article>
-            <article>
-              <span>03</span>
-              <h3>Custom template</h3>
-              <p>Write your own section list, then set type, alignment, spacing, margins, header, and footer.</p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <ScrollStory />
-
-      <section className="band band-night">
-        <div className="evidence-grid">
-          <div>
-            <p className="eyebrow">Evidence</p>
-            <h2>The paragraph and the passage stay on the same page.</h2>
-            <p className="band-intro">
-              Citations point at an uploaded passage, a spreadsheet row, or a photograph. Missing facts stay missing.
-            </p>
-          </div>
-          <div className="evidence-board">
-            <article>
-              <p className="proof-label">Report paragraph · demonstration</p>
-              <q>The session was held in Seminar Hall B, as recorded in the programme brief.<sup>[1]</sup></q>
-            </article>
-            <article>
-              <p className="proof-label">Source 1 · brochure</p>
-              <p>Programme brief, venue line. Sample excerpt, not a live event.</p>
-            </article>
-            <article className="conflict-note">
-              <p className="proof-label">Unresolved sample</p>
-              <p>Profile date 12 March 2026. Brochure date 14 March 2026. Neither value is chosen until you review it.</p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section className="band band-ivory analytics-editorial">
-        <div>
-          <p className="eyebrow">Analytics</p>
-          <h2>Attendance and feedback, calculated from the sheets.</h2>
-          <p className="band-intro">These bars are a labeled sample for the demonstration workshop. A live chart uses the uploaded attendance file and stays empty until that file exists.</p>
-        </div>
-        <div className="editorial-chart" aria-hidden="true">
-          {[
-            ["CSE", "46"],
-            ["ECE", "31"],
-            ["ME", "22"],
-            ["Civil", "14"],
-          ].map(([name, count]) => (
-            <div key={name}>
-              <b style={{ height: `${Number(count) * 2}px` }} />
-              <span>{count}</span>
-              <em>{name}</em>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="band band-gallery" id="templates">
-        <div className="gallery-head">
-          <div>
-            <p className="eyebrow">Templates</p>
-            <h2>Fifteen outlines, each with its own page.</h2>
-            <p className="band-intro">Select a template to open its demonstration pages. The sentences are previews, not a generated report.</p>
-          </div>
-          <Link to={studioHref} className="btn btn-secondary">Open Template Studio</Link>
-        </div>
-        <div className="template-gallery">
-          {STANDARD_TEMPLATES.map((item, index) => (
-            <button
-              key={item.name}
-              type="button"
-              className={`template-pick${index === selected ? " is-selected" : ""}`}
-              onClick={() => chooseTemplate(index)}
-            >
-              <MiniReport template={item} quiet />
-              <small>{item.name}</small>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="band band-ivory" id="sample-report">
-        <p className="eyebrow">Sample report</p>
-        <h2>{template.name}</h2>
-        <p className="band-intro">{template.note}</p>
-        <div className="sample-reader">
-          <div>
-            <p className="demo-flag">{DEMO_NOTICE}</p>
-            <p className="page-count">Page {page + 1} of {template.pages.length}</p>
-            <div className="sample-controls">
-              <button type="button" className="btn btn-secondary" onClick={() => setPage((value) => Math.max(0, value - 1))} disabled={page === 0}>Previous page</button>
-              <button type="button" className="btn btn-secondary" onClick={() => setPage((value) => Math.min(template.pages.length - 1, value + 1))} disabled={page === template.pages.length - 1}>Next page</button>
-            </div>
-          </div>
-          <article className="sample-sheet" style={{ fontFamily: template.font }}>
+        <div className={`hero-stage${heroLive ? " is-live" : ""}`} aria-hidden="true">
+          <p className="hero-chip chip-verify"><span /> Evidence checked</p>
+          <article className="hero-doc">
             <header>
-              <em>Department of Computer Science · demonstration</em>
-              <h3>{sheet.kind === "cover" ? template.name : sheet.blocks[0]?.title}</h3>
+              <em>Department of Computer Science</em>
+              <strong>Research Writing Workshop</strong>
+              <span>Demonstration report</span>
             </header>
-            {sheet.kind === "cover" ? (
-              <>
-                <p className="sheet-lead">{DEMO_NOTICE}</p>
-                <p>Research Writing Workshop · 12 March 2026 · Seminar Hall B. A generated report replaces this page with the event you select.</p>
-                <table className="sheet-table">
-                  <thead><tr><th>Section</th><th>In this template</th></tr></thead>
-                  <tbody>
-                    {template.sections.slice(0, 4).map((title) => (
-                      <tr key={title}><td>{title}</td><td>Demonstration</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </>
-            ) : (
-              sheet.blocks.map((block) => (
-                <section key={block.title}>
-                  <h4>{block.title}</h4>
-                  <p>{block.body}</p>
-                </section>
-              ))
-            )}
-            <footer><span>Demonstration</span><span>{page + 1}</span></footer>
+            <p>The session record stays tied to the programme brief.<sup>1</sup></p>
+            <p className="cite">Source 1 · programme brief, venue line</p>
+            <div className="hero-bars">
+              <b style={{ height: "70%" }} />
+              <b style={{ height: "46%" }} />
+              <b style={{ height: "58%" }} />
+              <b style={{ height: "32%" }} />
+            </div>
+            <footer>
+              <span>PDF</span>
+              <span>DOCX</span>
+            </footer>
+          </article>
+          <p className="hero-chip chip-source">Citation [1]</p>
+        </div>
+      </section>
+
+      <section className="band" id="problem" ref={transformRef}>
+        <h2>From scattered information to structured intelligence.</h2>
+        <div className={`transform${transformLive ? " is-live" : ""}`}>
+          <article>
+            <h3>Raw event documents</h3>
+            <ul>
+              <li>Event schedule</li>
+              <li>Attendance record</li>
+              <li>Feedback file</li>
+              <li>Speaker information</li>
+              <li>Supporting documents</li>
+            </ul>
+          </article>
+          <article>
+            <h3>Intelligent processing</h3>
+            <ol>
+              <li>Read the uploaded files</li>
+              <li>Keep each fact with its source</li>
+              <li>Calculate attendance and feedback</li>
+            </ol>
+          </article>
+          <article className="transform-report">
+            <h3>Professional report</h3>
+            <p>Overview, proceedings, participation, and a closing note, ready to review and export.</p>
           </article>
         </div>
       </section>
 
+      <section className="band band-soft" id="workflow" ref={flowRef}>
+        <h2>Intelligence at every step.</h2>
+        <ol className={`workflow${flowLive ? " is-live" : ""}`}>
+          {STAGES.map((stage, index) => {
+            const Icon = stage.icon;
+            return (
+              <li key={stage.title} style={{ "--i": index }}>
+                <span className="stage-index">{index + 1}</span>
+                <Icon size={20} aria-hidden="true" />
+                <h3>{stage.title}</h3>
+                <p>{stage.text}</p>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+
+      <section className="band" id="features" ref={featureRef}>
+        <h2>Precision built into every detail.</h2>
+        <div className={`bento${featureLive ? " is-live" : ""}`}>
+          <article className="bento-wide">
+            <h3>Evidence-Grounded AI</h3>
+            <p>Draft paragraphs cite the uploaded passage they came from.</p>
+            <div className="scan-sheet" aria-hidden="true">
+              <span className="scan-line" />
+              <em>Highlighted passage</em>
+              <small>Citation [1]</small>
+            </div>
+          </article>
+          <article>
+            <h3>Verification Center</h3>
+            <p>Confirmed facts, matching sources, and fields that are still missing.</p>
+            <ul className="verify-list" aria-hidden="true">
+              <li><span className="mark" /> Venue matched</li>
+              <li><span className="mark" /> Date matched</li>
+              <li className="missing">Attendance sheet missing</li>
+            </ul>
+          </article>
+          <article>
+            <h3>Intelligent Analytics</h3>
+            <p>Attendance and feedback, drawn from the sheets you upload.</p>
+            <div className="mini-chart" aria-hidden="true">
+              <div><b /><span>Present</span></div>
+              <div><b /><span>Feedback</span></div>
+              <div><b /><span>Sessions</span></div>
+            </div>
+          </article>
+          <article>
+            <h3>Template Studio</h3>
+            <p>Standard outlines, a college reference file, or a section list you write.</p>
+            <div className="layer-cards" aria-hidden="true">
+              <span>Academic</span>
+              <span>Workshop</span>
+              <span>Seminar</span>
+            </div>
+          </article>
+          <article>
+            <h3>Report Editing</h3>
+            <p>Revise the wording, then check formatting before export.</p>
+            <div className="editor-preview" aria-hidden="true">
+              <span>B</span><span>I</span><span>Align</span>
+              <p>Selected sentence stays in the section you opened.</p>
+            </div>
+          </article>
+          <article>
+            <h3>Flexible Exports</h3>
+            <p>Download the report as PDF, DOCX, HTML, or a ZIP of the event files.</p>
+            <div className="export-row" aria-hidden="true">
+              <span>PDF</span><span>DOCX</span><span>HTML</span><span>ZIP</span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section className="band band-soft" id="templates">
+        <div className="section-head">
+          <h2>Designed for every academic occasion.</h2>
+          <Link to={studioHref} className="btn btn-secondary">Open Template Studio</Link>
+        </div>
+        <div className="occasion-grid">
+          {templates.map(({ label, template }) => (
+            <article key={label} className="occasion-card">
+              <MiniReport template={template} quiet />
+              <h3>{label}</h3>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="band" id="workspace">
+        <h2>Your entire reporting workflow, beautifully organized.</h2>
+        <div className="workspace-frame">
+          <aside>
+            <strong>EventScribe AI</strong>
+            <span>Dashboard</span>
+            <span>New Event Report</span>
+            <span>Template Studio</span>
+            <span>Report Archive</span>
+            <span>Settings &amp; Usage</span>
+          </aside>
+          <div>
+            <p className="workspace-kicker">Event workspace</p>
+            <ul>
+              <li>Verification Center</li>
+              <li>Analytics</li>
+              <li>Report Editor</li>
+            </ul>
+            <Link to={workspaceHref} className="btn btn-primary">Open the workspace</Link>
+          </div>
+        </div>
+      </section>
+
       <section className="closing">
-        <p className="eyebrow">Begin</p>
-        <h2>Start from the records you already have.</h2>
-        <Link to={createHref} className="btn btn-primary">Start Creating Reports</Link>
+        <h2>Make every event a lasting record.</h2>
+        <p>Create reports that reflect the quality, precision, and significance of your institutional events.</p>
+        <div className="hero-actions">
+          <Link to={createHref} className="btn btn-moon">Get Started with EventScribe AI</Link>
+          {authed ? (
+            <Link to="/dashboard" className="btn btn-ghost">Dashboard</Link>
+          ) : (
+            <Link to="/signin" className="btn btn-ghost">Sign In</Link>
+          )}
+        </div>
       </section>
 
       <footer className="site-footer">
         <div>
           <Wordmark light />
-          <p>EventScribe AI prepares institutional reports from event details and uploaded documents, then keeps formatting and export in the same document.</p>
+          <p>Institutional reports grounded in the documents you upload.</p>
         </div>
-        <div>
-          <strong>Product</strong>
-          {NAV.map(([label, href]) => <a key={label} href={href}>{label}</a>)}
-        </div>
-        <div>
-          <strong>Supported files</strong>
-          <p>PDF, DOCX, TXT, HTML, CSV, XLSX, JPG, and PNG. Scanned pages without a text layer are not read.</p>
-        </div>
+        <nav aria-label="Footer">
+          <a href="#features">Features</a>
+          <a href="#workflow">How It Works</a>
+          <a href="#templates">Templates</a>
+          {authed ? <Link to="/dashboard">Dashboard</Link> : <Link to="/signin">Sign In</Link>}
+          <Link to={createHref}>Get Started</Link>
+        </nav>
+        <p>© {new Date().getFullYear()} EventScribe AI</p>
       </footer>
     </div>
   );
