@@ -4,6 +4,7 @@
 **Evidence-grounded institutional report generation using Retrieval-Augmented Generation (RAG)**
 
 Upload event documents. Verify the facts. Export a structured, editable report.
+"Every event ends with a formal report, and writing it by hand is slow. If you give the job to a normal AI chatbot, it makes up dates and numbers. EventScribe AI solves this with RAG. The organizer uploads the event's own documents, and the system finds the relevant passages and writes each report section only from that evidence. A human verifies the facts first, and then the report is exported as PDF, DOCX, or HTML."
 
 </div>
 
