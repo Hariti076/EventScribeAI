@@ -4,184 +4,196 @@
 
 **Evidence-grounded institutional report generation using Retrieval-Augmented Generation (RAG)**
 
-Upload your event documents. Verify the facts. Get a structured, editable, export-ready report.
+Upload event documents. Verify the facts. Export a structured, editable report.
 
-[![Frontend](https://img.shields.io/badge/Live%20App-Vercel-black?logo=vercel)](https://eventscribeai.vercel.app)
-[![Backend](https://img.shields.io/badge/API-Render-46E3B7?logo=render&logoColor=white)](https://eventscribe-ai-backend.onrender.com/docs)
+[![Live app](https://img.shields.io/badge/Live%20App-Vercel-black?logo=vercel)](https://eventscribeai.vercel.app)
+[![API](https://img.shields.io/badge/API-Render-46E3B7?logo=render&logoColor=white)](https://eventscribe-ai-backend.onrender.com/docs)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![RAG](https://img.shields.io/badge/RAG-FAISS-blueviolet)
 
-[Live Demo](https://eventscribeai.vercel.app) · [Repository](https://github.com/Hariti076/EventScribeAI) · [API](https://eventscribe-ai-backend.onrender.com) · [Health](https://eventscribe-ai-backend.onrender.com/api/health) · [API Docs](https://eventscribe-ai-backend.onrender.com/docs) · [Test Report](TEST_REPORT.md) · [Monitoring](MONITORING_REPORT.md) · [Academic Notes](docs/ACADEMIC.md)
-
-The QR code opens the live app. On 8 December 2026 the app, the repository, the health check, and the API docs each returned HTTP 200.
-
-![QR code for the live app](docs/screenshots/qr.png)
-
 </div>
 
----
+## Links
+
+| | |
+| --- | --- |
+| Live app | https://eventscribeai.vercel.app |
+| Repository | https://github.com/Hariti076/EventScribeAI |
+| API | https://eventscribe-ai-backend.onrender.com |
+| Health check | https://eventscribe-ai-backend.onrender.com/api/health |
+| API docs | https://eventscribe-ai-backend.onrender.com/docs |
+| Test report | [TEST_REPORT.md](TEST_REPORT.md) |
+| Monitoring | [MONITORING_REPORT.md](MONITORING_REPORT.md) |
+| Academic notes | [docs/ACADEMIC.md](docs/ACADEMIC.md) |
+
+<p align="center">
+  <a href="https://eventscribeai.vercel.app">
+    <img src="docs/screenshots/qr.png" width="148" alt="QR code for the live app">
+  </a>
+  <br>
+  <sub>Scan to open the live app. The app, repository, health check, and API docs returned HTTP 200 on 8 December 2026.</sub>
+</p>
 
 ## Screenshots
 
-![Landing page](docs/screenshots/landing.png)
+| Landing page | Sign in |
+| --- | --- |
+| ![Landing page](docs/screenshots/landing.png) | ![Sign in](docs/screenshots/sign-in.png) |
+| Workspace dashboard | Report editor |
+| ![Workspace dashboard](docs/screenshots/dashboard.png) | ![Report editor](docs/screenshots/editor.png) |
 
-![Sign in](docs/screenshots/sign-in.png)
+## Contents
 
-![Workspace dashboard](docs/screenshots/dashboard.png)
-
-![Report editor](docs/screenshots/editor.png)
-
----
-
-## Table of Contents
-
-1. [The Problem](#1-the-problem)
-2. [The Idea](#2-the-idea)
-3. [How It Works](#3-how-it-works)
-4. [Core Concepts](#4-core-concepts)
+1. [The problem](#1-the-problem)
+2. [The idea](#2-the-idea)
+3. [How it works](#3-how-it-works)
+4. [Core concepts](#4-core-concepts)
 5. [Features](#5-features)
 6. [Architecture](#6-architecture)
-7. [Technology Stack](#7-technology-stack)
-8. [Quick Start](#8-quick-start)
+7. [Technology stack](#7-technology-stack)
+8. [Quick start](#8-quick-start)
 9. [Configuration](#9-configuration)
 10. [Deployment](#10-deployment)
-11. [Quality and Testing](#11-quality-and-testing)
-12. [Project Structure](#12-project-structure)
-13. [Known Limitations](#13-known-limitations)
+11. [Quality and testing](#11-quality-and-testing)
+12. [Project structure](#12-project-structure)
+13. [Known limitations](#13-known-limitations)
 14. [Team](#14-team)
 
----
+## 1. The problem
 
-## 1. The Problem
+Every workshop, seminar, internship, and institutional event ends with the same chore: a formal report.
 
-Every workshop, seminar, internship, and institutional event ends with the same chore: **a formal report**.
-
-The raw material already exists, as circulars, schedules, attendance sheets, feedback forms, and photos. But turning it into a polished document is slow and error-prone:
+The raw material already exists, as circulars, schedules, attendance sheets, feedback forms, and photos. Turning it into a polished document is slow and error-prone:
 
 - Facts are scattered across many files and formats.
 - Reports are rewritten from scratch for every event.
 - Each department or college demands its own template.
-- Handing the job to a generic AI chatbot is risky. It writes fluent text but **invents dates, names, and numbers** that were never in the source material.
+- A generic chatbot writes fluent text, then invents dates, names, and numbers that were never in the source material.
 
 An official institutional record cannot afford invented facts.
 
-## 2. The Idea
+## 2. The idea
 
-> **Do not ask an AI to remember the event. Show it the evidence, and make a human confirm the facts.**
+> Do not ask an AI to remember the event. Show it the evidence, and make a human confirm the facts.
 
-EventScribe AI treats report writing as an **evidence pipeline**, not a text-generation task:
+EventScribe AI treats report writing as an evidence pipeline.
 
-| Principle | What it means in the product |
+| Principle | What it means |
 | --- | --- |
-| **Grounded** | Every section is written from passages retrieved from the organizer's own documents. |
-| **Verified** | Extracted facts pass through a human Verification Center before they shape the report. |
-| **Template-driven** | The structure of the report comes from a template, so the model fills sections instead of improvising a document. |
-| **Editable** | The draft is a starting point. Organizers edit content and formatting before export. |
-| **Honest** | Mock mode is clearly stamped, and known limitations are documented. |
+| Grounded | Every section is written from passages retrieved from the organizer's own documents. |
+| Verified | Extracted facts pass through a Verification Center before they shape the report. |
+| Template-driven | The report structure comes from a template. The model fills sections. |
+| Editable | The draft is a starting point. Organizers edit content and formatting before export. |
+| Honest | Mock mode is stamped, and known limitations are documented. |
 
-## 3. How It Works
+## 3. How it works
 
-```
- Create event  →  Upload documents  →  Extract & index  →  Verify facts
-                                                                │
- Export  ←  Preview & Format  ←  Edit draft  ←  Generate sections (RAG)  ←  Pick template
+```mermaid
+flowchart LR
+    A[Create event] --> B[Upload documents]
+    B --> C[Extract and index]
+    C --> D[Verify facts]
+    D --> E[Choose template]
+    E --> F[Generate sections]
+    F --> G[Edit and format]
+    G --> H[Export]
 ```
 
 1. **Create an event.** Describe the workshop, seminar, internship, or institutional event.
-2. **Upload documents.** Add circulars, schedules, attendance and feedback files. Sample files are in [`sample_documents/`](sample_documents/).
-3. **Extract and index.** Text is extracted, split into chunks, embedded, and stored in a per-event FAISS index.
-4. **Verify.** The Verification Center shows the facts extracted from the documents. The organizer confirms or corrects them.
+2. **Upload documents.** Add circulars, schedules, and attendance or feedback files. Samples are in [`sample_documents/`](sample_documents/).
+3. **Extract and index.** Text is split into chunks, embedded, and stored in a per-event FAISS index.
+4. **Verify.** The Verification Center shows extracted facts. The organizer confirms or corrects them.
 5. **Review analytics.** Attendance and feedback are summarized as charts.
-6. **Choose a template.** Pick one of 15 standard templates, upload a college template, or build a custom one.
-7. **Generate.** For each template section, the system retrieves the most relevant evidence and asks the active model to write that section only.
-8. **Edit and format.** Refine the text in the content editor and style the document in Format Studio.
-9. **Export.** Download PDF, DOCX, HTML, or a full documentation ZIP.
+6. **Choose a template.** Use one of 15 standard templates, upload a college template, or build a custom one.
+7. **Generate.** Each template section retrieves its own evidence, and the active model writes that section only.
+8. **Edit and format.** Revise the text in the content editor and style the document in Format Studio.
+9. **Export.** Download PDF, DOCX, HTML, or a documentation ZIP.
 
-## 4. Core Concepts
+## 4. Core concepts
 
-### Retrieval-Augmented Generation (RAG)
+### Retrieval-Augmented Generation
 
-A language model on its own only knows what it was trained on. It knows nothing about *your* event. RAG fixes this in two steps:
+A language model knows nothing about a specific event. RAG adds two steps:
 
-1. **Retrieve.** Find the passages in the uploaded documents that are most relevant to the section being written.
-2. **Generate.** Give the model those passages as context and ask it to write from them.
+1. **Retrieve** the passages most relevant to the section being written.
+2. **Generate** that section from those passages.
 
-The model's job shifts from *recalling* to *summarizing evidence*, which is what makes the output suitable for a formal record.
+The model summarizes evidence instead of recalling an event it never saw.
 
 ### Per-event vector index
 
-Each event owns its own FAISS index, built from embeddings produced by `sentence-transformers/all-MiniLM-L6-v2`. Because the index is isolated per event, one event's documents can never leak into another event's report.
+Each event has its own FAISS index, built with `sentence-transformers/all-MiniLM-L6-v2`. One event's documents stay out of another event's report.
 
 ### Section-by-section generation
 
-Instead of one giant prompt, the report is written **one template section at a time**. Each section gets its own targeted retrieval, which keeps the context focused and the output on topic.
+The report is written one template section at a time. Each section gets its own retrieval, so the context stays on that section.
 
-### Structure vs. content
+### Structure and content
 
-College reference templates supply **structure only**. They are never added to an event's index, so a template's sample text cannot contaminate the facts of your event.
+College reference templates supply structure only. They are not added to an event index, so sample text from a template cannot enter the event's facts.
 
-### Human-in-the-loop verification
+### Human verification
 
-Automated extraction is fast but imperfect. The Verification Center puts the organizer between extraction and generation, so errors are caught before they are written into the report.
+Extraction is fast and imperfect. The Verification Center sits between extraction and generation, so the organizer can correct a fact before it is written into the report.
 
-### Pluggable model providers
+### Model providers
 
-The writer is a swappable provider behind one interface:
-
-| Provider | Purpose |
+| Provider | Role |
 | --- | --- |
-| **GroqCloud** `openai/gpt-oss-120b` | Production writer |
-| **Mock mode** | Runs with no API key. Produces a stamped draft so the full pipeline can be demoed and tested offline. |
-| **Ollama** | Local alternative for private or offline use |
+| GroqCloud `openai/gpt-oss-120b` | Production writer |
+| Mock mode | Stamped draft with no API key, for demos and offline tests |
+| Ollama | Local alternative |
 
 ## 5. Features
 
-**Workflow**
+### Workflow
+
 - Accounts, sessions, and per-user events, documents, and reports
 - Document upload and text extraction
 - FAISS retrieval over each event's own documents
 - Verification Center for fact confirmation
 
-**Insight**
+### Insight
+
 - Attendance and feedback analytics with charts
 
-**Authoring**
+### Authoring
+
 - 15 standard templates, college-template upload, and custom templates
 - Content editor with section-level control
 - Format Studio for layout and style
 - Final preview before export
 
-**Output**
+### Output
+
 - PDF, DOCX, HTML, and documentation ZIP export
-- Report archive for past reports
+- Report archive
 
 ## 6. Architecture
 
 ```mermaid
 flowchart LR
-    U[Organizer] --> FE[React + Vite<br/>Vercel]
-    FE -->|REST /api| BE[FastAPI<br/>Render]
-
-    subgraph Backend
-        BE --> DB[(SQLite<br/>users, events,<br/>chunks, reports)]
-        BE --> EX[Extraction<br/>& Chunking]
-        EX --> EMB[MiniLM<br/>Embeddings]
-        EMB --> IDX[(FAISS index<br/>one per event)]
-        BE --> RAG[Retrieval]
-        IDX --> RAG
-        RAG --> LLM{Active Provider}
-        LLM --> G[GroqCloud<br/>gpt-oss-120b]
-        LLM --> M[Mock mode]
-        LLM --> O[Ollama]
-        BE --> EXP[Export Engine<br/>PDF / DOCX / HTML / ZIP]
-    end
+    U[Organizer] --> FE[React and Vite]
+    FE -->|REST /api| BE[FastAPI]
+    BE --> DB[(SQLite)]
+    BE --> EX[Extraction]
+    EX --> EMB[MiniLM embeddings]
+    EMB --> IDX[(FAISS index per event)]
+    IDX --> RAG[Retrieval]
+    RAG --> LLM{Provider}
+    LLM --> G[GroqCloud]
+    LLM --> M[Mock]
+    LLM --> O[Ollama]
+    BE --> EXP[PDF, DOCX, HTML, ZIP]
 ```
 
-The browser talks only to FastAPI. FastAPI stores users, events, chunks, and reports in SQLite, keeps one FAISS index per event, and asks the active provider to write each template section from retrieved evidence. **API keys stay on the backend** and are never exposed to the browser.
+The browser talks only to FastAPI. FastAPI stores users, events, chunks, and reports in SQLite, keeps one FAISS index per event, and asks the active provider to write each section from retrieved evidence. API keys stay on the backend.
 
-## 7. Technology Stack
+The live frontend is on Vercel. The live API is on Render.
+
+## 7. Technology stack
 
 | Layer | Choice |
 | --- | --- |
@@ -190,29 +202,29 @@ The browser talks only to FastAPI. FastAPI stores users, events, chunks, and rep
 | Database | SQLite |
 | Retrieval | FAISS and `sentence-transformers/all-MiniLM-L6-v2` |
 | Production model | GroqCloud `openai/gpt-oss-120b` |
-| Document output | HTML/CSS, Playwright or Edge PDF, ReportLab fallback, python-docx |
-| Hosting | Vercel (frontend), Render (backend) |
+| Documents | HTML and CSS, Playwright or Edge for PDF, ReportLab fallback, python-docx |
+| Hosting | Vercel for the frontend, Render for the API |
 
-## 8. Quick Start
+## 8. Quick start
 
-**Requirements:** Python 3.12 and Node.js 20.
+Python 3.12 and Node.js 20 are the versions used for the release build.
 
-**1. Clone**
+Clone the repository:
 
 ```bash
 git clone https://github.com/Hariti076/EventScribeAI.git
 cd EventScribeAI
 ```
 
-**2. Optional environment file**
+Copy the example environment file when you want to override the defaults:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Mock mode needs no API key, so you can skip configuration and try the whole pipeline immediately.
+Mock mode needs no API key.
 
-**3. Start the backend**
+Start the API:
 
 ```bash
 cd backend
@@ -220,7 +232,7 @@ py -m pip install -r requirements.txt
 py -m uvicorn app.main:app --reload --port 8000
 ```
 
-**4. Start the frontend** (second terminal)
+Start the interface in a second terminal:
 
 ```bash
 cd frontend
@@ -228,11 +240,9 @@ npm install
 npm run dev
 ```
 
-**5. Open** [http://localhost:5173](http://localhost:5173)
+Open [http://localhost:5173](http://localhost:5173). The Vite server proxies `/api` to `http://127.0.0.1:8000`, so `VITE_API_URL` can stay empty during local development.
 
-The Vite dev server proxies `/api` to `http://127.0.0.1:8000`, so `VITE_API_URL` can stay empty during local development.
-
-**Demo accounts** (created only when `EVENTSCRIBE_ENV=development`):
+Demo accounts are created only when `EVENTSCRIBE_ENV=development`.
 
 | Role | Email | Password |
 | --- | --- | --- |
@@ -243,22 +253,22 @@ The Vite dev server proxies `/api` to `http://127.0.0.1:8000`, so `VITE_API_URL`
 
 | Variable | Purpose |
 | --- | --- |
-| `LLM_PROVIDER` | `groq`, `ollama`, or mock mode |
+| `LLM_PROVIDER` | `groq`, `ollama`, or mock |
 | `GROQ_MODEL` | `openai/gpt-oss-120b` |
-| `GROQ_API_KEY` | GroqCloud key. Set in `.env`, in the host secret store, or in Settings. |
-| `EVENTSCRIBE_ENV` | `development` enables demo accounts and a sample event. `production` disables both. |
-| `JWT_SECRET` | Session signing secret. Set a unique value of at least 32 characters before any shared deployment. |
-| `CORS_ORIGINS` | Exact frontend origin(s), comma separated |
+| `GROQ_API_KEY` | GroqCloud key, in `.env`, the host secret store, or Settings |
+| `EVENTSCRIBE_ENV` | `development` enables demo accounts. `production` disables them. |
+| `JWT_SECRET` | Signing secret of at least 32 characters for any shared deployment |
+| `CORS_ORIGINS` | Exact frontend origins, separated by commas |
 | `DATA_DIR` | Directory for SQLite, uploads, reports, charts, and FAISS indexes |
-| `SQLITE_PATH` | SQLite database file path |
+| `SQLITE_PATH` | Path to the SQLite file |
 | `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` |
-| `VITE_API_URL` | Public backend origin for production frontend builds, no trailing slash |
+| `VITE_API_URL` | Public API origin for a production frontend build, with no trailing slash |
 
 ## 10. Deployment
 
-> The frontend and backend deploy separately. Deploying the frontend alone will not make report generation work.
+The frontend and the API are separate services. A Vercel deploy alone cannot generate reports.
 
-### Frontend on Vercel
+### Vercel
 
 | Setting | Value |
 | --- | --- |
@@ -267,47 +277,45 @@ The Vite dev server proxies `/api` to `http://127.0.0.1:8000`, so `VITE_API_URL`
 | Install command | `npm install --prefix frontend` |
 | Build command | `npm run build --prefix frontend` |
 | Output directory | `frontend/dist` |
-| Environment variable | `VITE_API_URL` = public backend origin |
+| `VITE_API_URL` | Public API origin, with no trailing slash |
 
-`vercel.json` already contains these settings and the SPA rewrite that routes direct URLs such as `/dashboard` to `index.html`.
+`vercel.json` sets those commands and rewrites direct URLs such as `/dashboard` to `index.html`.
 
-### Backend on Render
+### Render
 
-`render.yaml` describes a Docker web service. Create a Blueprint from this repository, or create a Web Service manually:
+`render.yaml` describes the Docker web service.
 
 | Setting | Value |
 | --- | --- |
 | Runtime | Docker |
 | Dockerfile path | `backend/Dockerfile` |
 | Docker context | `backend` |
-| Health check path | `/api/health` |
+| Health check | `/api/health` |
 | Disk mount | `/var/data` |
-| Plan | Starter or higher (persistent disks are not available on the free plan) |
+| Plan | A persistent disk is not available on the free plan |
 
-Set `LLM_PROVIDER`, `GROQ_MODEL`, `GROQ_API_KEY`, `EVENTSCRIBE_ENV=production`, `JWT_SECRET`, `CORS_ORIGINS`, `DATA_DIR=/var/data`, `SQLITE_PATH=/var/data/eventscribe.db`, and `EMBEDDING_MODEL` as described in [Configuration](#9-configuration). Never commit secret values.
+Set `LLM_PROVIDER`, `GROQ_MODEL`, `GROQ_API_KEY`, `EVENTSCRIBE_ENV=production`, `JWT_SECRET`, `CORS_ORIGINS`, `DATA_DIR=/var/data`, `SQLITE_PATH=/var/data/eventscribe.db`, and `EMBEDDING_MODEL` from [Configuration](#9-configuration). Do not commit secret values.
 
-**Health check:** `GET /api/health` returns `{"status":"ok","service":"eventscribe-ai-backend"}`. Interactive API docs are served at `/docs`.
+`GET /api/health` returns `{"status":"ok","service":"eventscribe-ai-backend"}`. Interactive docs are at `/docs`.
 
-**Persistence note:** SQLite, uploaded documents, generated reports, charts, and FAISS indexes are plain files under `DATA_DIR`. On a host with an ephemeral disk they are lost when the instance restarts, so keep `DATA_DIR` on a mounted persistent disk.
+SQLite, uploads, reports, charts, and FAISS indexes are files under `DATA_DIR`. An ephemeral disk loses them when the instance stops.
 
-## 11. Quality and Testing
+## 11. Quality and testing
 
-**Backend**
+From `backend`:
 
 ```bash
-cd backend
 py -m pytest tests/test_api.py -q --tb=line
 ```
 
-**Frontend**
+From `frontend`:
 
 ```bash
-cd frontend
 npm test
 npm run build
 ```
 
-**Release audit (8 December 2026)**
+Release audit on 8 December 2026, measured on the Vite production preview:
 
 | Check | Result |
 | --- | --- |
@@ -317,47 +325,48 @@ npm run build
 | Lighthouse best practices | 100 |
 | Lighthouse SEO | 100 |
 
-Lighthouse was run on the production Vite preview. The skipped test is the mobile Playwright journey. Locust load testing and the Docker image build were not executed in this audit because of local environment constraints. Full details are in [`TEST_REPORT.md`](TEST_REPORT.md) and [`MONITORING_REPORT.md`](MONITORING_REPORT.md).
+The skipped test is the mobile Playwright journey. Locust and the Docker image build were not run in that audit. Details are in [TEST_REPORT.md](TEST_REPORT.md) and [MONITORING_REPORT.md](MONITORING_REPORT.md).
 
-## 12. Project Structure
+## 12. Project structure
 
-```
+```text
 EventScribeAI/
-├── backend/            FastAPI app, retrieval, providers, export engine
-├── frontend/           React + Vite interface
-├── docs/               Academic notes (ACADEMIC.md)
-├── notebooks/          LoRA fine-tuning experiment (not used by the API)
-├── sample_documents/   Example uploads for trying the pipeline
-├── testing/            Test assets
-├── monitoring/         Monitoring setup
-├── .github/workflows/  CI
-├── docker-compose.yml  Local container setup
-├── render.yaml         Render Blueprint (backend)
-├── vercel.json         Vercel config (frontend)
-├── PROGRESS.md         Build progress log
-├── TEST_REPORT.md      Release audit
+├── backend/             FastAPI app, retrieval, providers, export
+├── frontend/            React and Vite interface
+├── docs/                Academic notes and screenshots
+├── notebooks/           LoRA experiment, not used by the API
+├── sample_documents/    Example uploads
+├── testing/             Load-test assets
+├── monitoring/          Prometheus and Grafana files
+├── .github/workflows/   CI
+├── docker-compose.yml
+├── render.yaml
+├── vercel.json
+├── PROGRESS.md
+├── TEST_REPORT.md
 └── MONITORING_REPORT.md
 ```
 
-## 13. Known Limitations
+## 13. Known limitations
 
-Documented openly, because a trustworthy tool should say what it cannot do.
-
-- **Scanned PDFs** without a text layer are not read, and there is no OCR step.
-- **Mock mode** drafts still begin each section with the recorded title, date, and venue. In testing, the Groq sample repeated a demonstration across short sections.
-- **LoRA notebook** is an academic experiment. It has not been trained and its adapter is not connected to the API.
-- **React Router 6** has published advisories fixed in 7.x. The app does not use server-side rendering, and sign-in redirects accept only same-origin paths. The router has not yet been upgraded to v7.
-- **Ephemeral hosting** cannot be treated as durable storage for this SQLite-based design.
-- **Load testing and Docker image build** were not executed in the release audit.
+- Scanned PDFs without a text layer are not read. There is no OCR step.
+- Mock sections still open with the recorded title, date, and venue. The measured Groq sample repeated a demonstration across short sections.
+- The LoRA notebook has not been trained, and its adapter is not connected to the API.
+- React Router 6 has advisories fixed in 7.x. This app does not use server-side rendering. Sign-in accepts only a same-origin path. The package was not upgraded.
+- A host with an ephemeral disk is not durable storage for this SQLite application.
+- Locust and the Docker image build were not executed in the release audit.
 
 ## 14. Team
 
-Prasad V Potluri Siddhartha Institute of Technology, Vijayawada.
+Prasad V. Potluri Siddhartha Institute of Technology, Vijayawada.
 
-- Parakala Lakshmi Hariti
-- Nelakuditi Varshini
-- Pulapa HimaSri
-- Penugonda VijayaBaby Santhoshini Vaishnavi
+| Name |
+| --- |
+| Parakala Lakshmi Hariti |
+| Nelakuditi Varshini |
+| Pulapa HimaSri |
+| Penugonda VijayaBaby |
+| Santhoshini Vaishnavi |
 
 ---
 
