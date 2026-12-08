@@ -357,8 +357,7 @@ Prasad V Potluri Siddhartha Institute of Technology, Vijayawada.
 - Parakala Lakshmi Hariti
 - Nelakuditi Varshini
 - Pulapa HimaSri
-- Penugonda VijayaBaby
-- Santhoshini Vaishnavi
+- Penugonda VijayaBaby Santhoshini Vaishnavi
 
 ---
 
