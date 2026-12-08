@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import Toast from "./components/Toast";
@@ -96,29 +96,11 @@ function AppShell() {
     }
     return (
       <div className="public-shell">
-        <header className="public-bar">
-          <Link to="/" style={{ fontWeight: 700, color: "var(--text-primary)", textDecoration: "none" }}>EventScribe AI</Link>
-          <div style={{ display: "flex", gap: 8 }}>
-            {user ? (
-              <>
-                <Link to="/dashboard" className="btn btn-secondary btn-sm">Dashboard</Link>
-                <button type="button" className="btn btn-primary btn-sm" onClick={logout}>Log out</button>
-              </>
-            ) : (
-              <>
-                <Link to="/signin" className="btn btn-secondary btn-sm">Sign in</Link>
-                <Link to="/signup" className="btn btn-primary btn-sm">Sign up</Link>
-              </>
-            )}
-          </div>
-        </header>
-        <main className="page-content">
-          <Routes>
-            <Route path="/" element={<LandingPage authed={Boolean(user)} />} />
-            <Route path="/signin" element={<SignInPage notify={notify} onSignedIn={setUser} />} />
-            <Route path="/signup" element={<SignUpPage notify={notify} onSignedIn={setUser} />} />
-          </Routes>
-        </main>
+        <Routes>
+          <Route path="/" element={<LandingPage authed={Boolean(user)} onLogout={logout} />} />
+          <Route path="/signin" element={<SignInPage notify={notify} onSignedIn={setUser} />} />
+          <Route path="/signup" element={<SignUpPage notify={notify} onSignedIn={setUser} />} />
+        </Routes>
         <Toast toast={toast} onDismiss={() => setToast(null)} />
       </div>
     );

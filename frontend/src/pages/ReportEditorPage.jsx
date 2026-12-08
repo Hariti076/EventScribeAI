@@ -424,7 +424,7 @@ export default function ReportEditorPage({ notify }) {
                 <p style={{ fontSize: 12, color: "var(--text-muted)" }}>
                   Font, color, alignment, spacing, margins, and borders apply to the document and are stored with the report. A section alignment is kept when the document font changes. Bold, italic, and underline apply to the selected text.
                 </p>
-                <details className="format-block" open>
+                <details className="format-block">
                   <summary>Document theme</summary>
                   {[["institutional", "Institutional Classic"], ["modern", "Modern Academic"], ["minimal", "Minimal Professional"], ["technical", "Formal Technical"]].map(([id, label]) => (
                     <button key={id} type="button" className="btn btn-secondary btn-sm" style={{ margin: 4 }} onClick={() => patchFormat(themePreset(id, fmt))}>{label}</button>

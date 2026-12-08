@@ -294,7 +294,7 @@ export default function TemplateStudioPage({ notify }) {
             )}
           </div>
 
-          <div className="grid-2">
+          <div className="grid-2 studio-split">
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {filtered.map((tpl) => (
                 <div

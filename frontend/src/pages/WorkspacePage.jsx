@@ -510,7 +510,18 @@ export default function WorkspacePage({ notify }) {
                   </thead>
                   <tbody>
                     {(verification.facts || []).map((f) => (
-                      <tr key={f.id}>
+                      <tr
+                        key={f.id}
+                        className={
+                          f.status === "verified"
+                            ? "fact-verified"
+                            : f.status === "rejected"
+                            ? "fact-rejected"
+                            : f.value
+                            ? "fact-pending"
+                            : "fact-missing"
+                        }
+                      >
                         <td style={{ fontWeight: 600 }}>{f.field_label}</td>
                         <td>{f.value}</td>
                         <td style={{ fontSize: 12, color: "var(--text-muted)", maxWidth: 260 }}>

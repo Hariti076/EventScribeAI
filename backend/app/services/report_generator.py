@@ -6,6 +6,7 @@ from ..db import db_session, parse_json_col, row_to_dict, utcnow_iso
 from ..models import BrandingConfig, DocumentFormat, EvidenceRef, ReportDocumentModel, ReportSectionBlock
 from .analytics_service import compute_event_analytics
 from .classifier import normalize_date_str
+from ..metrics import GenerationTimer
 from .llm_provider import MOCK_WATERMARK, get_active_llm_provider
 from .report_formatter import build_source_reference_index, clean_report_text
 from .verify_service import compute_readiness_and_missing
@@ -233,54 +234,61 @@ def generate_full_report(
     sections_out: list[ReportSectionBlock] = []
     used_model = "mock-deterministic-v1"
 
-    for spec in sections_spec:
-        retrieved = vector_store.search(event_id, spec.get("query") or spec["title"], top_k=4, section_id=spec["id"])
-        gen = provider.generate_section(
-            event_id=event_id,
-            report_id=report_id,
-            section_title=spec["title"],
-            category=event["category"],
-            writing_style=writing_style,
-            report_length=report_length,
-            verified_facts=facts,
-            analytics=analytics_for_gen,
-            evidence_chunks=retrieved,
-            missing_placeholders=missing_placeholders,
-            custom_instructions=custom_instructions,
-        )
-        used_model = gen["model"]
-        content_text = clean_report_text(gen["content"], source_ref_map, is_final=False)
+    with GenerationTimer():
+        for spec in sections_spec:
+            query = " ".join(part for part in (spec.get("query"), spec["title"]) if part)
+            title_low = spec["title"].lower()
+            if any(token in title_low for token in ("summary", "took place", "speaker", "resource", "overview", "introduction", "proceeding")):
+                query += " speaker resource person"
+            if any(token in title_low for token in ("result", "outcome", "note", "conclusion")):
+                query += " outcome attendance"
+            retrieved = vector_store.search(event_id, query, top_k=4, section_id=spec["id"])
+            gen = provider.generate_section(
+                event_id=event_id,
+                report_id=report_id,
+                section_title=spec["title"],
+                category=event["category"],
+                writing_style=writing_style,
+                report_length=report_length,
+                verified_facts=facts,
+                analytics=analytics_for_gen,
+                evidence_chunks=retrieved,
+                missing_placeholders=missing_placeholders,
+                custom_instructions=custom_instructions,
+            )
+            used_model = gen["model"]
+            content_text = clean_report_text(gen["content"], source_ref_map, is_final=False)
 
-        ev_refs = [
-            EvidenceRef(
-                chunk_id=r["id"],
-                document_id=r["document_id"],
-                filename=r["filename"],
-                page_or_row=r.get("page_or_row", ""),
-                excerpt=r["text"][:280],
+            ev_refs = [
+                EvidenceRef(
+                    chunk_id=r["id"],
+                    document_id=r["document_id"],
+                    filename=r["filename"],
+                    page_or_row=r.get("page_or_row", ""),
+                    excerpt=r["text"][:280],
+                )
+                for r in retrieved
+            ]
+            extra_key = spec.get("extras") or ""
+            if extra_key in {"", "none"} and spec["id"] in {"schedule", "attendance", "feedback", "conclusion"}:
+                extra_key = spec["id"]
+            if photo_placement == "none" and extra_key in {"photos", "conclusion"}:
+                extra_key = ""
+            table_data, chart_path, img_paths = _build_section_extras(extra_key, analytics, photo_rel_paths)
+            sec_missing = [p for p in missing_placeholders if p in content_text]
+            sections_out.append(
+                ReportSectionBlock(
+                    id=spec["id"],
+                    title=spec["title"],
+                    content=content_text,
+                    evidence_refs=ev_refs,
+                    missing_placeholders=sec_missing,
+                    table_data=table_data,
+                    chart_path=chart_path,
+                    image_paths=img_paths,
+                    word_count=len(content_text.split()),
+                )
             )
-            for r in retrieved
-        ]
-        extra_key = spec.get("extras") or ""
-        if extra_key in {"", "none"} and spec["id"] in {"schedule", "attendance", "feedback", "conclusion"}:
-            extra_key = spec["id"]
-        if photo_placement == "none" and extra_key in {"photos", "conclusion"}:
-            extra_key = ""
-        table_data, chart_path, img_paths = _build_section_extras(extra_key, analytics, photo_rel_paths)
-        sec_missing = [p for p in missing_placeholders if p in content_text]
-        sections_out.append(
-            ReportSectionBlock(
-                id=spec["id"],
-                title=spec["title"],
-                content=content_text,
-                evidence_refs=ev_refs,
-                missing_placeholders=sec_missing,
-                table_data=table_data,
-                chart_path=chart_path,
-                image_paths=img_paths,
-                word_count=len(content_text.split()),
-            )
-        )
 
     branding_dict = parse_json_col(event.get("branding_json"), {})
     tpl_branding = parse_json_col(tpl.get("branding_defaults_json"), {})
@@ -372,7 +380,7 @@ def regenerate_report_section(
     readiness = compute_readiness_and_missing(event["id"])
     missing_placeholders = [m["placeholder"] for m in readiness["missing_fields"]]
 
-    retrieved = vector_store.search(event["id"], target_sec.title + " " + instruction, top_k=4, section_id=target_sec.id)
+    retrieved = vector_store.search(event["id"], f"{target_sec.title} {instruction}".strip(), top_k=4, section_id=target_sec.id)
     provider = get_active_llm_provider()
     style = writing_style or doc_model.writing_style
 
@@ -388,6 +396,7 @@ def regenerate_report_section(
         evidence_chunks=retrieved,
         missing_placeholders=missing_placeholders,
         custom_instructions=instruction,
+        existing_content=target_sec.content or "",
     )
 
     preview_refs = [

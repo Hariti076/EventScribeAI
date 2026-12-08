@@ -67,6 +67,8 @@ async def upload_documents(event_id: str, files: list[UploadFile] = File(...), u
         safe_name = f"{doc_id[:8]}_{fname}"
         dest = event_dir / safe_name
         content_bytes = await upload.read()
+        if len(content_bytes) > 20 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail=f"{fname} is larger than 20 MB")
         dest.write_bytes(content_bytes)
 
         parsed = extract_document_content(dest, fname)

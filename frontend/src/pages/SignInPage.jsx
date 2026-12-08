@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
-import { api, saveSession } from "../api/client";
+import { api, safeNextPath, saveSession } from "../api/client";
+import AuthFrame from "../components/public/AuthFrame";
 
 export default function SignInPage({ notify, onSignedIn }) {
   const navigate = useNavigate();
@@ -26,8 +27,7 @@ export default function SignInPage({ notify, onSignedIn }) {
       saveSession(res.access_token, res.user, remember);
       onSignedIn(res.user);
       notify(`Signed in as ${res.user.name}.`);
-      const next = params.get("next");
-      navigate(next && next.startsWith("/") ? next : "/dashboard");
+      navigate(safeNextPath(params.get("next")));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -36,36 +36,30 @@ export default function SignInPage({ notify, onSignedIn }) {
   };
 
   return (
-    <form className="card auth-card" onSubmit={submit}>
-      <h1 style={{ margin: "0 0 6px", fontSize: 22 }}>Sign in</h1>
-      <p style={{ margin: "0 0 16px", color: "var(--text-secondary)", fontSize: 14 }}>
-        Use the account that owns your events and reports.
-      </p>
-      {error && <div className="badge badge-error" style={{ marginBottom: 12, display: "inline-flex" }}>{error}</div>}
-      <label className="form-field">
-        <span>Email address</span>
-        <input className="input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-      </label>
-      <label className="form-field">
-        <span>Password</span>
-        <div style={{ display: "flex", gap: 8 }}>
-          <input className="input" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-          <button type="button" className="btn btn-secondary" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? "Hide password" : "Show password"}>
-            {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-          </button>
-        </div>
-      </label>
-      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14, marginBottom: 14 }}>
-        <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-        Remember me on this browser
-      </label>
-      <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Signing in..." : "Sign in"}</button>
-      <p style={{ margin: "14px 0 0", fontSize: 14 }}>
-        New here? <Link to="/signup">Create an account</Link>
-      </p>
-      <p style={{ margin: "8px 0 0", fontSize: 12, color: "var(--text-muted)" }}>
-        Existing workshop records stay with organizer@eventscribe.local.
-      </p>
-    </form>
+    <AuthFrame title="Welcome back" lede="Sign in to the workspace that holds your events and reports.">
+      <form className="auth-form" onSubmit={submit} noValidate>
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        <label className="form-field">
+          <span>Email address</span>
+          <input className="input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label className="form-field">
+          <span>Password</span>
+          <div className="auth-password">
+            <input className="input" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <button type="button" className="btn btn-secondary" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? "Hide password" : "Show password"}>
+              {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
+        </label>
+        <label className="auth-check">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          Remember me on this browser
+        </label>
+        <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Signing in..." : "Sign in"}</button>
+        <p className="auth-switch">New here? <Link to="/signup">Create account</Link></p>
+        <p className="auth-hint">Existing workshop records stay with organizer@eventscribe.local.</p>
+      </form>
+    </AuthFrame>
   );
 }

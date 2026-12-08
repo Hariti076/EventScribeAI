@@ -63,6 +63,7 @@ export default function NewEventPage({ notify }) {
       </div>
 
       <form className="card" onSubmit={handleSubmit}>
+        <h2 className="form-section">Event</h2>
         <div className="grid-2">
           <div className="form-field">
             <label>Event Title *</label>
@@ -108,7 +109,10 @@ export default function NewEventPage({ notify }) {
               onChange={handleChange}
             />
           </div>
+        </div>
 
+        <h2 className="form-section">Schedule and place</h2>
+        <div className="grid-2">
           <div className="form-field">
             <label>Start Date</label>
             <input className="input" type="date" name="event_date" value={form.event_date} onChange={handleChange} />
@@ -138,7 +142,10 @@ export default function NewEventPage({ notify }) {
               <option value="Hybrid">Hybrid</option>
             </select>
           </div>
+        </div>
 
+        <h2 className="form-section">People and notes</h2>
+        <div className="grid-2">
           <div className="form-field">
             <label>Coordinator / Organizer Name</label>
             <input

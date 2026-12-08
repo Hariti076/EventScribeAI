@@ -371,6 +371,8 @@ def render_report_html(
     .report-section p {{
       margin: 0 0 9px;
       text-align: inherit;
+      orphans: 3;
+      widows: 3;
     }}
     ul.md-list, ol.md-list {{
       margin: 6px 0 12px 20px;

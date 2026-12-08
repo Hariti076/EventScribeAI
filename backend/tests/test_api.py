@@ -4,7 +4,9 @@ from pathlib import Path
 import sys
 
 import pytest
+from docx import Document
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
@@ -32,6 +34,9 @@ def test_health_and_demo_seed(client: TestClient):
     res = client.get("/api/health")
     assert res.status_code == 200
     assert res.json()["status"] == "ok"
+    metrics = client.get("/metrics")
+    assert metrics.status_code == 200
+    assert "eventscribe_http_requests_total" in metrics.text
 
     ev_res = client.get("/api/events")
     assert ev_res.status_code == 200
@@ -170,6 +175,18 @@ def test_full_workflow_create_upload_verify_generate_edit_export(client: TestCli
     pdf_res = client.get(f"/api/exports/report/{report_id}/pdf")
     assert pdf_res.status_code == 200
     assert pdf_res.content[:4] == b"%PDF"
+
+    samples = Path(__file__).resolve().parents[2] / "test-results" / "samples"
+    samples.mkdir(parents=True, exist_ok=True)
+    (samples / "seminar-edge-ai.pdf").write_bytes(pdf_res.content)
+    (samples / "seminar-edge-ai.docx").write_bytes(docx_res.content)
+
+    pdf_text = "\n".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(pdf_res.content)).pages)
+    docx_text = "\n".join(paragraph.text for paragraph in Document(io.BytesIO(docx_res.content)).paragraphs)
+    for label, text in (("pdf", pdf_text), ("docx", docx_text)):
+        assert "National Seminar on Edge AI" in text, f"{label} export did not contain the event title"
+        assert "Main Auditorium" in text, f"{label} export did not contain the venue"
+        assert len(text.strip()) > 200, f"{label} export had too little extractable text"
 
     zip_res = client.get(f"/api/exports/event/{event_id}/zip", params={"report_id": report_id})
     assert zip_res.status_code == 200

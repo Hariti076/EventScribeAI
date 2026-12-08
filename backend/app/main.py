@@ -1,13 +1,17 @@
 from contextlib import asynccontextmanager
+import logging
+import os
+import time
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from .config import settings
+from .metrics import observe_request, render_metrics
 from .db import init_db
 from .routers import analytics, auth, documents, events, exports, reports, settings as settings_router, templates, verification
 from .services.security import decode_access_token
@@ -23,6 +27,19 @@ async def lifespan(_: FastAPI):
     assign_unowned_events()
     yield
 
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+logger = logging.getLogger("eventscribe")
+
+sentry_dsn = os.getenv("SENTRY_DSN", "").strip()
+if sentry_dsn:
+    try:
+        import sentry_sdk
+
+        sentry_sdk.init(dsn=sentry_dsn, send_default_pii=False, traces_sample_rate=0.1)
+        logger.info("Sentry error reporting is enabled")
+    except ImportError:
+        logger.warning("SENTRY_DSN is set but sentry-sdk is not installed")
 
 app = FastAPI(
     title="EventScribe AI API",
@@ -51,13 +68,22 @@ class QueryTokenMiddleware(BaseHTTPMiddleware):
                 decode_access_token(raw)
             except Exception:
                 return JSONResponse({"detail": "Invalid or expired authentication token"}, status_code=401)
-        return await call_next(request)
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            logger.exception("request failed %s %s", request.method, request.url.path)
+            raise
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", request.url.path)
+        observe_request(request.method, route_path, response.status_code, time.perf_counter() - started)
+        return response
 
 
 app.add_middleware(QueryTokenMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origin_list + ["*"],
+    allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -80,3 +106,8 @@ app.include_router(settings_router.router)
 @app.get("/api/health")
 def health_check():
     return {"status": "ok", "service": "eventscribe-ai-backend"}
+
+
+@app.get("/metrics")
+def metrics():
+    return Response(content=render_metrics(), media_type="text/plain; version=0.0.4; charset=utf-8")

@@ -1,5 +1,14 @@
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
+export function safeNextPath(value) {
+  if (typeof value !== "string") return "/dashboard";
+  const path = value.trim();
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\") || path.includes("://")) {
+    return "/dashboard";
+  }
+  return path;
+}
+
 export function getToken() {
   return sessionStorage.getItem("es_token") || localStorage.getItem("es_token") || "";
 }

@@ -1,52 +1,141 @@
-# EventScribe AI — Intelligent Automated Report Generation System
+# EventScribe AI
 
-EventScribe AI turns event briefs, schedules, attendance sheets, feedback surveys, and photographs into a verified dataset, then generates evidence-grounded institutional reports (DOCX, PDF, and Complete Documentation ZIP) using FAISS RAG, deterministic Python analytics, and configurable GroqCloud, Ollama Local AI, or Mock generation.
+EventScribe AI turns an academic event and its uploaded documents into an evidence-grounded institutional report. Organizers verify extracted facts, review analytics, choose a template, edit the draft, and export PDF, DOCX, HTML, or a documentation ZIP.
 
-## Architecture & Tech Stack
+The production writer is GroqCloud `openai/gpt-oss-120b`. Mock mode generates a stamped draft without an API call. Ollama is available as a local alternative. A separate LoRA notebook is included for an academic experiment and is not used by the API.
 
-- **Frontend:** React 18 + Vite, plain CSS with design tokens, `react-router-dom`, `lucide-react`
-- **Backend:** Python + FastAPI + Pydantic v2 + SQLite3
-- **RAG & Embeddings:** Per-event **FAISS** (`faiss-cpu`) rebuilt from SQLite chunks + `sentence-transformers/all-MiniLM-L6-v2`
-- **Analytics & Charts:** `pandas`, `vaderSentiment`, `matplotlib`, `imagehash`
-- **LLM Integration:** `LLMProvider` interface supporting **GroqCloud API** (`https://api.groq.com/openai/v1`, default `openai/gpt-oss-120b`, dynamic model discovery, PII masking, rate-limit backoff, token/cost logging), **Ollama Local AI** (`llama3.2:latest`), and free deterministic **Mock Mode** (stamped `MOCK OUTPUT – NOT AI GENERATED`)
-- **Exports:** `python-docx` (DOCX), HTML report rendering with Playwright/Edge PDF and a ReportLab fallback, Complete Documentation ZIP, and admin-only Workspace Backup/Restore ZIP
-- **Templates:** 15 standard templates, college DOCX/PDF/HTML/TXT upload, and custom template creation. Selected template sections and layout are copied into the report format at generation time. Format Studio edits persist without regenerating the report text.
+## Features
 
-## Local Installation & Execution
+- Accounts, sessions, and per-user events, documents, and reports
+- Document upload, extraction, FAISS retrieval, and a verification center
+- Attendance and feedback analytics with charts
+- Fifteen standard templates, college-template upload, and custom templates
+- Content editor, Format Studio, and final preview
+- PDF, DOCX, HTML, and ZIP export
+- Report archive
 
-### 1. Environment Configuration
-Copy `.env.example` to `.env` if you want custom settings (by default, Mock Mode runs locally with zero API keys required):
+## Technology
+
+| Layer | Choice |
+| --- | --- |
+| Interface | React 18, Vite, React Router |
+| API | Python 3.12, FastAPI |
+| Database | SQLite |
+| Retrieval | FAISS and `sentence-transformers/all-MiniLM-L6-v2` |
+| Production model | GroqCloud `openai/gpt-oss-120b` |
+| Documents | HTML/CSS, Playwright or Edge PDF, ReportLab fallback, python-docx |
+
+The browser calls FastAPI. FastAPI stores users, events, chunks, and reports in SQLite, keeps one FAISS index per event, and asks the active provider to write each template section from retrieved evidence. College reference files supply structure only and are not added to an event index.
+
+## Local setup
+
+Python 3.12 and Node.js 20 are the versions used for the release build. Copy the example environment file when you want to override the defaults:
+
 ```powershell
 Copy-Item .env.example .env
 ```
 
-### 2. Backend Setup (FastAPI + SQLite + FAISS)
+Mock mode needs no API key. For GroqCloud, set `GROQ_API_KEY` in `.env` or save it in Settings. The key stays on the backend. Set `JWT_SECRET` before any shared deployment. The development default is only for this machine.
+
+Backend:
+
 ```powershell
 cd backend
-python -m pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+py -m pip install -r requirements.txt
+py -m uvicorn app.main:app --reload --port 8000
 ```
-On first startup, EventScribe AI initializes SQLite, seeds 15 standard report templates, and loads a synthetic sample workshop for the local organizer account. Sign in is required. Each account sees only its own events, documents, and reports. Public pages are the landing page, Sign In, and Sign Up. College template uploads and custom templates stay with the account that created them.
 
-### 3. Frontend Setup (React + Vite)
-Open a second terminal:
+Frontend, in a second terminal:
+
 ```powershell
 cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173` in your browser.
 
-### 4. Running Backend Integration Tests
-From the repository root:
+Open http://localhost:5173. The Vite development server proxies `/api` to http://127.0.0.1:8000, so `VITE_API_URL` can stay empty during local development. A production build reads `VITE_API_URL` at build time and does not use that proxy.
+
+Seeded local accounts:
+
+- `organizer@eventscribe.local` / `demo1234`
+- `admin@eventscribe.local` / `admin1234`
+
+Sample uploads are in `sample_documents/`.
+
+## Tests
+
+From `backend`:
+
 ```powershell
-python -m pytest backend/tests/test_api.py -v
+py -m pytest tests/test_api.py -q --tb=line
 ```
 
-## Sample Documents for Manual Testing
-Uploadable sample files are included under `sample_documents/` (`seminar_brief.txt`, `attendance_sample.csv`, `feedback_sample.csv`).
+From `frontend`:
 
-## Deployment Notes (Free Tier)
-- **Frontend (Vercel):** Uses `vercel.json` (`frontend/dist`). Set `VITE_API_URL` in Vercel environment variables to your Render backend URL.
-- **Backend (Render):** Uses `render.yaml` + `backend/Dockerfile` (CPU-only PyTorch). Note that Render's free tier uses an ephemeral filesystem — use **Settings → Download Workspace Backup (.zip)** and **Restore Backup** to persist SQLite data and uploads across restarts.
-- **Limitations:** Scanned image-only PDFs without an embedded text layer require OCR (Tesseract binary), which is excluded from the MVP free-tier bundle; upload text-based PDFs, DOCX, TXT, CSV/XLSX, or JPG/PNG photos.
+```powershell
+npm test
+npm run build
+```
+
+Release audit on 8 December 2026: 17 passed, 0 failed, 1 skipped, 2 blocked. Production Lighthouse on the Vite preview was performance 96, accessibility 98, best practices 100, and SEO 100. The skipped test is the mobile Playwright journey. Locust was blocked by Windows Application Control, and the Docker image was not built because Docker is not installed. Details are in `TEST_REPORT.md`. Academic notes are in `docs/ACADEMIC.md`.
+
+## Deployment
+
+Do not deploy the frontend by itself and expect report generation to work. Vercel serves the React app. The FastAPI process needs its own host.
+
+### Vercel
+
+Import this repository. Use these settings:
+
+| Setting | Value |
+| --- | --- |
+| Root directory | Repository root |
+| Framework | Vite |
+| Install command | `npm install --prefix frontend` |
+| Build command | `npm run build --prefix frontend` |
+| Output directory | `frontend/dist` |
+
+`vercel.json` already sets the install command, build command, output directory, and the SPA rewrite that sends direct URLs such as `/dashboard` to `index.html`.
+
+Set this environment variable before the build:
+
+| Name | Value |
+| --- | --- |
+| `VITE_API_URL` | Public backend origin, with no trailing slash, for example `https://your-api.example.com` |
+
+Leave it unset only for local `npm run dev`. A production build with an empty value calls `/api` on the Vercel domain, where FastAPI is not running.
+
+### Backend host
+
+From `backend`, with the same virtual environment you use locally:
+
+```powershell
+py -m pip install -r requirements.txt
+py -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+Required production environment variables:
+
+| Name | Purpose |
+| --- | --- |
+| `GROQ_API_KEY` | GroqCloud key. Prefer the host secret store. |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` |
+| `LLM_PROVIDER` | `groq` for production writing, or `mock` for a no-cost draft |
+| `JWT_SECRET` | Long random signing secret |
+| `CORS_ORIGINS` | The Vercel site origin, comma-separated if you have more than one |
+| `DATA_DIR` | Directory for SQLite, uploads, exports, charts, and FAISS indexes |
+| `SQLITE_PATH` | Path to `eventscribe.db` inside that directory |
+
+`GET /api/health` returns `{"status":"ok","service":"eventscribe-ai-backend"}`. Interactive API docs are at `/docs`.
+
+SQLite, uploaded documents, generated reports, and FAISS indexes are files. The host must keep `DATA_DIR` on a persistent disk. An ephemeral container disk loses them when the instance stops. This release does not replace SQLite. `render.yaml` and `backend/Dockerfile` describe one container shape. Settings can also export and restore a workspace ZIP.
+
+## Known limitations
+
+- Each mock section still begins with the recorded title, date, and venue. The Groq sample measured during testing repeats a demonstration across short sections.
+- React Router 6 has published advisories whose fixed release is 7.18.x. This app does not use server-side rendering. Sign-in accepts only a same-origin path after login, and it rejects protocol-relative URLs and backslashes. The router package was not upgraded to v7.
+- `npm audit` reports those React Router advisories. No critical advisory was reported for the production frontend dependencies.
+- Scanned PDFs without a text layer are not read.
+- The LoRA notebook has not been trained, and its adapter is not connected to the API.
+- Locust and the Docker image build were not executed in the release audit.
+- Cloud hosts with an ephemeral disk cannot be treated as durable storage for this SQLite application.
