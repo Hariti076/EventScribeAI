@@ -8,6 +8,7 @@ from ..models import ReportDocumentModel, ReportGenerateRequest, ReportSaveReque
 from ..services.access import require_event, require_report
 from ..services.html_renderer import render_report_html
 from ..services.report_generator import generate_full_report, get_report_by_id, regenerate_report_section
+from ..services.report_numbering import apply_document_numbering
 from ..services.security import get_current_user
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -118,6 +119,7 @@ def save_report(report_id: str, payload: ReportSaveRequest, user: dict = Depends
 
         for sec in payload.document_model.sections:
             sec.word_count = len(sec.content.split())
+        apply_document_numbering(payload.document_model)
 
         doc_json = payload.document_model.model_dump_json()
         conn.execute(

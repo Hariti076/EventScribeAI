@@ -9,8 +9,109 @@ from .classifier import normalize_date_str
 from ..metrics import GenerationTimer
 from .llm_provider import MOCK_WATERMARK, get_active_llm_provider
 from .report_formatter import build_source_reference_index, clean_report_text
+from .report_numbering import apply_document_numbering, strip_number_prefix
 from .verify_service import compute_readiness_and_missing
 from .vector_store import vector_store
+
+# Legacy placeholders that must never replace real event metadata.
+_LEGACY_INSTITUTION_LABELS = {
+    "department of computer science & engineering",
+    "department of computer science",
+    "computer science & engineering",
+}
+_LEGACY_HEADER_LABELS = {
+    "official institutional event report",
+    "official institutional event documentation",
+    "official institutional documentation",
+}
+
+
+def _is_legacy_institution(value: str | None) -> bool:
+    return (value or "").strip().lower() in _LEGACY_INSTITUTION_LABELS
+
+
+def _is_legacy_header(value: str | None) -> bool:
+    text = (value or "").strip().lower()
+    if not text:
+        return False
+    if text in _LEGACY_HEADER_LABELS:
+        return True
+    return "accreditation evidence" in text
+
+
+def _clean_meta(value: str | None) -> str:
+    return (value or "").strip()
+
+
+def _resolve_report_branding(event: dict[str, Any], tpl: dict[str, Any], layout: dict[str, Any]) -> BrandingConfig:
+    """Bind branding to saved event metadata; template supplies style only."""
+    branding_dict = parse_json_col(event.get("branding_json"), {}) or {}
+    tpl_branding = parse_json_col(tpl.get("branding_defaults_json"), {}) or {}
+    template_type = str(layout.get("template_type") or tpl.get("template_type") or "").strip().lower()
+
+    merged: dict[str, Any] = {}
+    for key in (
+        "primary_color",
+        "accent_color",
+        "font_family",
+        "footer_text",
+        "logo_path",
+        "signature_left_label",
+        "signature_left_name",
+        "signature_right_label",
+        "signature_right_name",
+    ):
+        if tpl_branding.get(key):
+            merged[key] = tpl_branding[key]
+
+    for key, value in branding_dict.items():
+        if value in (None, ""):
+            continue
+        if key == "institution_name" and _is_legacy_institution(str(value)):
+            continue
+        if key == "header_text" and _is_legacy_header(str(value)):
+            continue
+        merged[key] = value
+
+    institution = _clean_meta(event.get("institution"))
+    department = _clean_meta(event.get("department"))
+    brand_inst = _clean_meta(merged.get("institution_name"))
+    if not brand_inst or _is_legacy_institution(brand_inst):
+        merged["institution_name"] = institution or department or ""
+    else:
+        merged["institution_name"] = brand_inst
+
+    if template_type == "accreditation":
+        acc_header = (
+            _clean_meta(tpl_branding.get("header_text"))
+            or _clean_meta(layout.get("header_text"))
+            or "Accreditation evidence file"
+        )
+        merged["header_text"] = acc_header
+    else:
+        header = _clean_meta(merged.get("header_text"))
+        if _is_legacy_header(header) or "accreditation" in header.lower():
+            header = ""
+        layout_header = _clean_meta(layout.get("header_text"))
+        if not header and layout_header and "accreditation" not in layout_header.lower() and not _is_legacy_header(layout_header):
+            header = layout_header
+        merged["header_text"] = header
+
+    return BrandingConfig(**merged)
+
+
+def _build_report_subtitle(event: dict[str, Any], branding: BrandingConfig) -> str:
+    category = _clean_meta(event.get("category"))
+    cat_label = category.replace("_", " ").title() if category else ""
+    org = _clean_meta(event.get("department")) or _clean_meta(event.get("institution")) or _clean_meta(branding.institution_name)
+    if _is_legacy_institution(org):
+        org = _clean_meta(event.get("department")) or _clean_meta(event.get("institution")) or ""
+    parts: list[str] = []
+    if cat_label:
+        parts.append(f"{cat_label} Report")
+    if org:
+        parts.append(org)
+    return " · ".join(parts)
 
 
 def _collect_verified_facts(event: dict[str, Any], event_id: str) -> dict[str, str]:
@@ -157,16 +258,51 @@ def _build_section_extras(
     return table_data, chart_path, image_paths
 
 
-def _apply_template_layout(doc_model: ReportDocumentModel, layout: dict[str, Any]) -> None:
+def _apply_template_layout(
+    doc_model: ReportDocumentModel,
+    layout: dict[str, Any],
+    event: dict[str, Any] | None = None,
+) -> None:
     """Copy supported template formatting onto a newly generated report."""
     if not layout:
-        return
+        layout = {}
     current = doc_model.document_format.model_dump()
+    template_type = str(layout.get("template_type") or "").strip().lower()
     for key, value in layout.items():
-        if key in current and value is not None:
-            current[key] = value
-    if doc_model.branding.institution_name:
-        current["header_institution"] = doc_model.branding.institution_name
+        if key not in current or value is None:
+            continue
+        # Accreditation header text only when that template type is selected.
+        if key == "header_text":
+            text = str(value).strip()
+            if template_type == "accreditation":
+                current[key] = text
+            elif text and "accreditation" not in text.lower() and not _is_legacy_header(text):
+                current[key] = text
+            continue
+        current[key] = value
+
+    institution = _clean_meta(doc_model.branding.institution_name)
+    department = _clean_meta((event or {}).get("department"))
+    event_institution = _clean_meta((event or {}).get("institution"))
+    if institution and not _is_legacy_institution(institution):
+        current["header_institution"] = institution
+    elif event_institution:
+        current["header_institution"] = event_institution
+    else:
+        current["header_institution"] = ""
+
+    if department and department.lower() != current.get("header_institution", "").lower():
+        current["header_department"] = department
+    else:
+        current["header_department"] = current.get("header_department") or ""
+
+    if doc_model.branding.header_text:
+        current["header_text"] = doc_model.branding.header_text
+    elif template_type != "accreditation":
+        # Prefer omitting unrelated workshop/accreditation labels.
+        if _is_legacy_header(current.get("header_text")) or "accreditation" in str(current.get("header_text") or "").lower():
+            current["header_text"] = ""
+
     if layout.get("font_family"):
         doc_model.branding.font_family = str(layout["font_family"])
     if layout.get("accent_color"):
@@ -236,8 +372,9 @@ def generate_full_report(
 
     with GenerationTimer():
         for spec in sections_spec:
-            query = " ".join(part for part in (spec.get("query"), spec["title"]) if part)
-            title_low = spec["title"].lower()
+            section_title = strip_number_prefix(spec.get("title") or "Section")
+            query = " ".join(part for part in (spec.get("query"), section_title) if part)
+            title_low = section_title.lower()
             if any(token in title_low for token in ("summary", "took place", "speaker", "resource", "overview", "introduction", "proceeding")):
                 query += " speaker resource person"
             if any(token in title_low for token in ("result", "outcome", "note", "conclusion")):
@@ -246,7 +383,7 @@ def generate_full_report(
             gen = provider.generate_section(
                 event_id=event_id,
                 report_id=report_id,
-                section_title=spec["title"],
+                section_title=section_title,
                 category=event["category"],
                 writing_style=writing_style,
                 report_length=report_length,
@@ -279,7 +416,7 @@ def generate_full_report(
             sections_out.append(
                 ReportSectionBlock(
                     id=spec["id"],
-                    title=spec["title"],
+                    title=section_title,
                     content=content_text,
                     evidence_refs=ev_refs,
                     missing_placeholders=sec_missing,
@@ -290,10 +427,7 @@ def generate_full_report(
                 )
             )
 
-    branding_dict = parse_json_col(event.get("branding_json"), {})
-    tpl_branding = parse_json_col(tpl.get("branding_defaults_json"), {})
-    merged_branding = {**tpl_branding, **{k: v for k, v in branding_dict.items() if v}}
-    branding = BrandingConfig(**merged_branding)
+    branding = _resolve_report_branding(event, tpl, layout or {})
 
     sources_appendix = [
         {"document_id": d["id"], "filename": d["filename"], "category": d["doc_category"], "pages": str(d["page_count"])}
@@ -302,7 +436,7 @@ def generate_full_report(
 
     doc_model = ReportDocumentModel(
         title=event["title"],
-        subtitle=f"{event['category'].replace('_', ' ').title()} Report · {branding.institution_name}",
+        subtitle=_build_report_subtitle(event, branding),
         category=event["category"],
         writing_style=writing_style,
         report_length=report_length,
@@ -314,7 +448,8 @@ def generate_full_report(
         sources_appendix=sources_appendix,
         missing_fields=missing_placeholders,
     )
-    _apply_template_layout(doc_model, layout)
+    _apply_template_layout(doc_model, layout or {}, event=event)
+    apply_document_numbering(doc_model)
 
     now = utcnow_iso()
     report_title = f"{event['title']} ({'Executive Summary' if deliverable_type == 'executive_summary' else tpl['name']})"
@@ -422,6 +557,7 @@ def regenerate_report_section(
     target_sec.word_count = len(gen["content"].split())
     target_sec.evidence_refs = preview_refs
     target_sec.needs_reverify = False
+    apply_document_numbering(doc_model)
 
     if provider.is_mock:
         doc_model.mock_banner = MOCK_WATERMARK
@@ -432,6 +568,7 @@ def regenerate_report_section(
 
     new_version = int(rep["current_version"]) + 1
     now = utcnow_iso()
+    numbered_json = doc_model.model_dump_json()
 
     with db_session() as conn:
         conn.execute(
@@ -441,7 +578,7 @@ def regenerate_report_section(
             WHERE id = ?
             """,
             (
-                doc_model.model_dump_json(),
+                numbered_json,
                 provider.provider_name,
                 gen["model"],
                 1 if provider.is_mock else 0,
@@ -460,7 +597,7 @@ def regenerate_report_section(
                 report_id,
                 new_version,
                 f"Regenerated section: {target_sec.title}",
-                doc_model.model_dump_json(),
+                numbered_json,
                 provider.provider_name,
                 now,
             ),
@@ -469,11 +606,45 @@ def regenerate_report_section(
     return get_report_by_id(report_id)
 
 
+def sync_report_metadata_from_event(
+    doc_model: ReportDocumentModel,
+    event: dict[str, Any],
+    tpl: dict[str, Any] | None = None,
+) -> ReportDocumentModel:
+    """Repair legacy CSE/workshop labels on saved reports using the parent event profile."""
+    tpl = tpl or {}
+    layout = parse_json_col(tpl.get("layout_json"), {}) or {}
+    if not layout and tpl.get("template_type"):
+        layout = {"template_type": tpl.get("template_type")}
+    resolved = _resolve_report_branding(event, tpl, layout)
+    # Prefer resolved institution/header when stored values are empty or legacy placeholders.
+    if not _clean_meta(doc_model.branding.institution_name) or _is_legacy_institution(doc_model.branding.institution_name):
+        doc_model.branding.institution_name = resolved.institution_name
+    if not _clean_meta(doc_model.branding.header_text) or _is_legacy_header(doc_model.branding.header_text):
+        doc_model.branding.header_text = resolved.header_text
+    fmt = doc_model.document_format
+    if not _clean_meta(fmt.header_institution) or _is_legacy_institution(fmt.header_institution):
+        fmt.header_institution = doc_model.branding.institution_name
+    dept = _clean_meta(event.get("department"))
+    if dept and dept.lower() != _clean_meta(fmt.header_institution).lower():
+        fmt.header_department = dept
+    if not _clean_meta(fmt.header_text) or _is_legacy_header(fmt.header_text):
+        fmt.header_text = doc_model.branding.header_text
+    # Always refresh subtitle from the saved event category so it cannot stay stuck on Workshop.
+    doc_model.category = _clean_meta(event.get("category")) or doc_model.category
+    doc_model.subtitle = _build_report_subtitle(event, doc_model.branding)
+    if not _clean_meta(doc_model.title):
+        doc_model.title = _clean_meta(event.get("title")) or doc_model.title
+    return doc_model
+
+
 def get_report_by_id(report_id: str) -> dict[str, Any]:
     with db_session() as conn:
         rep = row_to_dict(conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone())
         if not rep:
             raise ValueError("Report not found")
+        event = row_to_dict(conn.execute("SELECT * FROM events WHERE id = ?", (rep["event_id"],)).fetchone())
+        tpl = row_to_dict(conn.execute("SELECT * FROM templates WHERE id = ?", (rep.get("template_id"),)).fetchone()) if rep.get("template_id") else None
         versions = [
             dict(r)
             for r in conn.execute(
@@ -483,7 +654,11 @@ def get_report_by_id(report_id: str) -> dict[str, Any]:
         ]
     raw_model = parse_json_col(rep.pop("document_model_json"), {})
     try:
-        rep["document_model"] = ReportDocumentModel(**raw_model).model_dump()
+        doc_model = ReportDocumentModel(**raw_model)
+        if event:
+            sync_report_metadata_from_event(doc_model, event, tpl)
+        apply_document_numbering(doc_model)
+        rep["document_model"] = doc_model.model_dump()
     except Exception:
         rep["document_model"] = raw_model
     rep["missing_fields"] = parse_json_col(rep.pop("missing_fields_json"), [])

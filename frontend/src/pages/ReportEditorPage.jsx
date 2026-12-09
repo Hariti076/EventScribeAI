@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import EvidenceDrawer from "../components/EvidenceDrawer";
+import { applyDocumentNumbering } from "../utils/sectionNumbering";
 
 const FONTS = ["Times New Roman", "Arial", "Calibri", "Georgia", "Cambria"];
 
@@ -124,10 +125,17 @@ export default function ReportEditorPage({ notify }) {
   };
 
   const patchSection = (id, partial, markReview = false) => {
-    setDocModel((prev) => ({
-      ...prev,
-      sections: prev.sections.map((s) => (s.id === id ? { ...s, ...partial, ...(markReview ? { needs_reverify: true } : {}) } : s)),
-    }));
+    setDocModel((prev) => {
+      const next = {
+        ...prev,
+        sections: prev.sections.map((s) => (s.id === id ? { ...s, ...partial, ...(markReview ? { needs_reverify: true } : {}) } : s)),
+      };
+      // Retitle / hide updates keep numbering contiguous; content renumbers on save.
+      if (partial.title !== undefined || partial.hidden !== undefined) {
+        return applyDocumentNumbering(next);
+      }
+      return next;
+    });
     setDirty(true);
   };
 
@@ -144,9 +152,10 @@ export default function ReportEditorPage({ notify }) {
     if (!statusOverride && report.status === "final" && dirty) status = "reviewed";
     setSaving(true);
     try {
+      const numbered = applyDocumentNumbering({ ...docModel, document_format: fmt });
       const res = await api.saveReport(reportId, {
         status,
-        document_model: { ...docModel, document_format: fmt },
+        document_model: numbered,
         change_note: statusOverride ? `Marked as ${statusOverride}` : "Edited in Report Editor",
       });
       const model = res.report.document_model;
@@ -210,7 +219,7 @@ export default function ReportEditorPage({ notify }) {
       if (next < 0 || next >= sections.length) return prev;
       const [item] = sections.splice(index, 1);
       sections.splice(next, 0, item);
-      return { ...prev, sections };
+      return applyDocumentNumbering({ ...prev, sections });
     });
     setDirty(true);
   };
@@ -324,10 +333,15 @@ export default function ReportEditorPage({ notify }) {
               style={{ marginTop: 8 }}
               onClick={() => {
                 const id = `optional-${Date.now()}`;
-                setDocModel((prev) => ({
-                  ...prev,
-                  sections: [...prev.sections, { id, title: "Additional notes", content: "", optional: true, evidence_refs: [], missing_placeholders: [] }],
-                }));
+                setDocModel((prev) =>
+                  applyDocumentNumbering({
+                    ...prev,
+                    sections: [
+                      ...prev.sections,
+                      { id, title: "Additional notes", content: "", optional: true, evidence_refs: [], missing_placeholders: [] },
+                    ],
+                  })
+                );
                 setActiveId(id);
                 setDirty(true);
               }}
@@ -389,7 +403,9 @@ export default function ReportEditorPage({ notify }) {
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => {
-                      setDocModel((prev) => ({ ...prev, sections: prev.sections.filter((s) => s.id !== sec.id) }));
+                      setDocModel((prev) =>
+                        applyDocumentNumbering({ ...prev, sections: prev.sections.filter((s) => s.id !== sec.id) })
+                      );
                       setDirty(true);
                     }}
                   >

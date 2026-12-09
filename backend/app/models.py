@@ -34,11 +34,12 @@ class ProfileUpdate(BaseModel):
 
 
 class BrandingConfig(BaseModel):
-    institution_name: str = "Department of Computer Science & Engineering"
+    # Empty defaults — never invent CSE / workshop labels when metadata is missing.
+    institution_name: str = ""
     primary_color: str = "#1E3A5F"
     accent_color: str = "#2B6CB0"
     font_family: str = "Georgia"
-    header_text: str = "Official Institutional Event Report"
+    header_text: str = ""
     footer_text: str = "Verified Event Documentation · EventScribe AI"
     logo_path: str | None = None
     signature_left_label: str = "Event Coordinator"
@@ -133,6 +134,7 @@ class ReportSectionBlock(BaseModel):
     image_paths: list[str] = Field(default_factory=list)
     word_count: int = 0
     optional: bool = False
+    hidden: bool = False
     align: str | None = None
     needs_reverify: bool = False
 

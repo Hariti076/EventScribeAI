@@ -12,6 +12,7 @@ from .report_formatter import (
     markdown_to_safe_html,
     sanitize_missing_placeholders,
 )
+from .report_numbering import apply_document_numbering, is_section_visible
 
 
 def _resolve_asset_path(rel_path: str | None) -> Path | None:
@@ -48,6 +49,7 @@ def render_report_html(
     include_audit_appendix: bool = False,
 ) -> str:
     """Single source-of-truth A4 HTML/CSS renderer shared by PDF generation and A4 HTML preview."""
+    apply_document_numbering(model)
     b = model.branding
     fmt = model.document_format
     primary = fmt.accent_color or b.primary_color or "#1E3A5F"
@@ -106,6 +108,8 @@ def render_report_html(
 
     sections_html = []
     for sec in model.sections:
+        if not is_section_visible(sec):
+            continue
         cleaned_content = clean_report_text(sec.content, name_to_num, is_final=is_final)
         body_html = markdown_to_safe_html(cleaned_content)
         sec_align = sec.align or fmt.body_align
@@ -486,10 +490,10 @@ def render_report_html(
 <body>
   <div class="cover-page">
     <div class="cover-bar"></div>
-    <div class="inst-header">{_esc(b.institution_name)}</div>
-    <div style="font-family:{sans_stack}; font-size:9.5pt; color:#64748b;">{_esc(b.header_text)}</div>
+    {f'<div class="inst-header">{_esc(b.institution_name)}</div>' if (b.institution_name or '').strip() else ''}
+    {f'<div style="font-family:{sans_stack}; font-size:9.5pt; color:#64748b;">{_esc(b.header_text)}</div>' if (b.header_text or '').strip() else ''}
     <h1 class="cover-title">{_esc(model.title)}</h1>
-    <p class="cover-sub">{_esc(model.subtitle)}</p>
+    {f'<p class="cover-sub">{_esc(model.subtitle)}</p>' if (model.subtitle or '').strip() else ''}
     {notices_html}
     <h3 style="font-family:{sans_stack}; font-size:11pt; color:{primary}; margin:16px 0 6px;">Verified Event Metadata</h3>
     <table class="meta-table">

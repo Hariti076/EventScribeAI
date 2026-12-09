@@ -54,6 +54,23 @@ def list_events(user: dict = Depends(get_current_user)):
 def create_event(payload: EventCreate, user: dict = Depends(get_current_user)):
     event_id = str(uuid.uuid4())
     now = utcnow_iso()
+    branding = payload.branding.model_dump()
+    # Bind cover institution from the event profile; never persist CSE workshop defaults.
+    legacy_inst = {
+        "department of computer science & engineering",
+        "department of computer science",
+        "computer science & engineering",
+    }
+    inst = (branding.get("institution_name") or "").strip()
+    if not inst or inst.lower() in legacy_inst:
+        branding["institution_name"] = (payload.institution or payload.department or "").strip()
+    header = (branding.get("header_text") or "").strip()
+    if header.lower() in {
+        "official institutional event report",
+        "official institutional event documentation",
+        "official institutional documentation",
+    }:
+        branding["header_text"] = ""
     with db_session() as conn:
         conn.execute(
             """
@@ -77,7 +94,7 @@ def create_event(payload: EventCreate, user: dict = Depends(get_current_user)):
                 payload.target_audience,
                 payload.objectives,
                 payload.description,
-                payload.branding.model_dump_json(),
+                json.dumps(branding),
                 user["id"],
                 now,
                 now,
@@ -134,6 +151,20 @@ def update_event(event_id: str, payload: EventUpdate, user: dict = Depends(get_c
             updates["branding_json"] = json.dumps(updates.pop("branding"))
         else:
             updates.pop("branding", None)
+            # Keep branding institution aligned with profile fields when they change.
+            if "institution" in updates or "department" in updates:
+                branding = parse_json_col(existing.get("branding_json"), {}) or {}
+                legacy = {
+                    "department of computer science & engineering",
+                    "department of computer science",
+                    "computer science & engineering",
+                }
+                current_inst = (branding.get("institution_name") or "").strip()
+                new_institution = updates.get("institution", existing.get("institution") or "")
+                new_department = updates.get("department", existing.get("department") or "")
+                if not current_inst or current_inst.lower() in legacy:
+                    branding["institution_name"] = (new_institution or new_department or "").strip()
+                    updates["branding_json"] = json.dumps(branding)
 
         if updates:
             updates["updated_at"] = utcnow_iso()

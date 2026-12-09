@@ -35,6 +35,21 @@ from .report_formatter import (
     sanitize_missing_placeholders,
     tokenize_inline_markdown,
 )
+from .report_generator import sync_report_metadata_from_event
+from .report_numbering import apply_document_numbering, is_section_visible
+
+
+def _load_report_model_for_export(rep: dict[str, Any]) -> ReportDocumentModel:
+    model = ReportDocumentModel(**parse_json_col(rep["document_model_json"], {}))
+    with db_session() as conn:
+        event = row_to_dict(conn.execute("SELECT * FROM events WHERE id = ?", (rep["event_id"],)).fetchone())
+        tpl = None
+        if rep.get("template_id"):
+            tpl = row_to_dict(conn.execute("SELECT * FROM templates WHERE id = ?", (rep["template_id"],)).fetchone())
+    if event:
+        sync_report_metadata_from_event(model, event, tpl)
+    apply_document_numbering(model)
+    return model
 
 
 def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
@@ -157,7 +172,7 @@ def export_report_docx(report_id: str, include_audit_appendix: bool = False) -> 
     if not rep:
         raise ValueError("Report not found")
 
-    model = ReportDocumentModel(**parse_json_col(rep["document_model_json"], {}))
+    model = _load_report_model_for_export(rep)
     report_status = rep.get("status", "draft")
     is_final = report_status == "final"
     fmt = model.document_format
@@ -212,11 +227,17 @@ def export_report_docx(report_id: str, include_audit_appendix: bool = False) -> 
         page_run.font.size = Pt(9)
 
     # Cover Page
-    inst_p = doc.add_paragraph()
-    inst_run = inst_p.add_run(model.branding.institution_name.upper())
-    inst_run.bold = True
-    inst_run.font.size = Pt(11)
-    inst_run.font.color.rgb = primary_rgb
+    if (model.branding.institution_name or "").strip():
+        inst_p = doc.add_paragraph()
+        inst_run = inst_p.add_run(model.branding.institution_name.upper())
+        inst_run.bold = True
+        inst_run.font.size = Pt(11)
+        inst_run.font.color.rgb = primary_rgb
+    if (model.branding.header_text or "").strip():
+        hdr_p = doc.add_paragraph(model.branding.header_text)
+        if hdr_p.runs:
+            hdr_p.runs[0].font.size = Pt(9)
+            hdr_p.runs[0].font.color.rgb = RGBColor(100, 116, 139)
 
     if model.mock_banner:
         warn = doc.add_paragraph()
@@ -237,9 +258,11 @@ def export_report_docx(report_id: str, include_audit_appendix: bool = False) -> 
     title_run.bold = True
     _apply_run_font(title_run, fmt.font_family, fmt.title_size_pt, primary_rgb)
 
-    sub_p = doc.add_paragraph(model.subtitle)
-    sub_p.runs[0].font.size = Pt(11)
-    sub_p.runs[0].font.color.rgb = RGBColor(74, 85, 104)
+    if (model.subtitle or "").strip():
+        sub_p = doc.add_paragraph(model.subtitle)
+        if sub_p.runs:
+            sub_p.runs[0].font.size = Pt(11)
+            sub_p.runs[0].font.color.rgb = RGBColor(74, 85, 104)
 
     clean_meta = [
         item for item in model.metadata_table
@@ -268,6 +291,8 @@ def export_report_docx(report_id: str, include_audit_appendix: bool = False) -> 
 
     # Body Sections with clean Markdown rendering & numbered citations
     for sec in model.sections:
+        if not is_section_visible(sec):
+            continue
         h = doc.add_heading(sec.title, level=2)
         h.alignment = _align_value(sec.align or "left")
         if h.runs:
@@ -534,6 +559,7 @@ def _render_pdf_via_reportlab(
     out_path: Path,
     report_status: str = "draft",
 ) -> None:
+    apply_document_numbering(model)
     is_final = report_status == "final"
     ref_index, name_to_num = build_source_reference_index(model)
 
@@ -624,15 +650,18 @@ def _render_pdf_via_reportlab(
     inst_style = ParagraphStyle("ESInst", fontName=sans["bold"], fontSize=10, textColor=primary_col, spaceAfter=4)
 
     story: list[Any] = []
-    story.append(Paragraph(html_lib.escape(normalize_pdf_text(model.branding.institution_name.upper())), inst_style))
-    story.append(Paragraph(html_lib.escape(normalize_pdf_text(model.branding.header_text)), cite_style))
+    if (model.branding.institution_name or "").strip():
+        story.append(Paragraph(html_lib.escape(normalize_pdf_text(model.branding.institution_name.upper())), inst_style))
+    if (model.branding.header_text or "").strip():
+        story.append(Paragraph(html_lib.escape(normalize_pdf_text(model.branding.header_text)), cite_style))
     if model.mock_banner:
         story.append(Paragraph(f"<b>NOTICE: {html_lib.escape(normalize_pdf_text(model.mock_banner))}</b>", warn_style))
     elif not is_final:
         story.append(Paragraph("<b>DRAFT REPORT</b> - Pending final coordinator approval.", cite_style))
 
     story.append(Paragraph(html_lib.escape(normalize_pdf_text(model.title)), title_style))
-    story.append(Paragraph(html_lib.escape(normalize_pdf_text(model.subtitle)), subtitle_style))
+    if (model.subtitle or "").strip():
+        story.append(Paragraph(html_lib.escape(normalize_pdf_text(model.subtitle)), subtitle_style))
 
     clean_meta = [r for r in model.metadata_table if "[not provided" not in str(r.get("value", "")).lower()]
     if clean_meta:
@@ -666,6 +695,8 @@ def _render_pdf_via_reportlab(
     story.append(PageBreak())
 
     for sec in model.sections:
+        if not is_section_visible(sec):
+            continue
         sec_flow: list[Any] = [Paragraph(html_lib.escape(normalize_pdf_text(sec.title)), h2_style)]
         cleaned = clean_report_text(sec.content, name_to_num, is_final=is_final)
         for blk in parse_markdown_blocks(cleaned):
@@ -838,7 +869,7 @@ def export_report_pdf(report_id: str, include_audit_appendix: bool = False) -> P
     if not rep:
         raise ValueError("Report not found")
 
-    model = ReportDocumentModel(**parse_json_col(rep["document_model_json"], {}))
+    model = _load_report_model_for_export(rep)
     out_path = settings.exports_dir / f"report_{report_id}.pdf"
     report_status = rep.get("status", "draft")
 

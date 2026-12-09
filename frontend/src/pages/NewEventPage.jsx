@@ -17,7 +17,7 @@ export default function NewEventPage({ notify }) {
   const [form, setForm] = useState({
     title: "",
     category: "workshop",
-    department: "Computer Science & Engineering",
+    department: "",
     institution: "",
     event_date: "",
     end_date: "",

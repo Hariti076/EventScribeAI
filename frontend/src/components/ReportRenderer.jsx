@@ -298,8 +298,8 @@ function A4Sheet({ pageNumber, totalPages, branding, isCover = false, children }
             fontFamily: "var(--font-sans)",
           }}
         >
-          <span>{branding.institution_name || "Institution"}</span>
-          <span>{branding.header_text || "Official Institutional Event Report"}</span>
+          {branding.institution_name ? <span>{branding.institution_name}</span> : null}
+          {branding.header_text ? <span>{branding.header_text}</span> : null}
         </div>
       )}
 
@@ -337,7 +337,7 @@ export default function ReportRenderer({ documentModel, reportStatus = "draft", 
     (r) => !String(r.value || "").toLowerCase().includes("[not provided")
   );
 
-  const sections = documentModel.sections || [];
+  const sections = (documentModel.sections || []).filter((sec) => !sec.hidden);
   const chunkSize = 3;
   const contentPages = [];
   for (let i = 0; i < sections.length; i += chunkSize) {
@@ -350,6 +350,7 @@ export default function ReportRenderer({ documentModel, reportStatus = "draft", 
       {/* Page 1: Institutional Cover Page */}
       <A4Sheet pageNumber={1} totalPages={totalPages} branding={branding} isCover>
         <div style={{ height: 5, background: primaryColor, marginBottom: 14 }} />
+        {branding.institution_name ? (
         <div
           style={{
             fontFamily: "var(--font-sans)",
@@ -361,11 +362,14 @@ export default function ReportRenderer({ documentModel, reportStatus = "draft", 
             marginBottom: 4,
           }}
         >
-          {branding.institution_name || "Department of Computer Science & Engineering"}
+          {branding.institution_name}
         </div>
+        ) : null}
+        {branding.header_text ? (
         <div style={{ fontFamily: "var(--font-sans)", fontSize: 12, color: "#64748b", marginBottom: 14 }}>
-          {branding.header_text || "Official Institutional Event Report"}
+          {branding.header_text}
         </div>
+        ) : null}
 
         <span
           className="badge badge-info"
