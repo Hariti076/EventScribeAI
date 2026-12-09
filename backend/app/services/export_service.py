@@ -27,6 +27,7 @@ from ..config import settings
 from ..db import db_session, parse_json_col, row_to_dict
 from ..models import ReportDocumentModel
 from .html_renderer import render_report_html
+from .report_fonts import normalize_pdf_text, reportlab_font_names
 from .report_formatter import (
     build_source_reference_index,
     clean_report_text,
@@ -133,10 +134,20 @@ def _scaled_rl_image(img_path: Path, max_w_inch: float = 5.8, max_h_inch: float 
     return RLImage(str(img_path), width=target_w * inch, height=target_h * inch)
 
 
-def _inline_md_to_rl_xml(text: str) -> str:
-    esc = html_lib.escape(text)
+def _inline_md_to_rl_xml(text: str, accent_hex: str = "#2B6CB0") -> str:
+    """Markdown inline → ReportLab XML, including superscript citation markers."""
+    esc = html_lib.escape(normalize_pdf_text(text))
     esc = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", esc)
+    esc = re.sub(r"__(.+?)__", r"<u>\1</u>", esc)
     esc = re.sub(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)", r"<i>\1</i>", esc)
+    color = (accent_hex or "#2B6CB0").lstrip("#")
+    if len(color) != 6:
+        color = "2B6CB0"
+    esc = re.sub(
+        r"\[(\d+)\]",
+        rf'<font size="7" color="#{color}"><super>[\1]</super></font>',
+        esc,
+    )
     return esc
 
 
@@ -399,22 +410,40 @@ def _find_chromium_binary() -> str | None:
     return None
 
 
-def _render_pdf_via_playwright(html_content: str, out_path: Path) -> bool:
+def _page_format_for_pdf(model: ReportDocumentModel) -> tuple[str, dict[str, str]]:
+    fmt = model.document_format
+    page_format = "Letter" if fmt.page_size == "Letter" else "A4"
+    # Prefer CSS @page margins from html_renderer; keep browser chrome off.
+    margins = {"top": "0", "right": "0", "bottom": "0", "left": "0"}
+    return page_format, margins
+
+
+def _render_pdf_via_playwright(html_content: str, out_path: Path, model: ReportDocumentModel | None = None) -> bool:
     try:
         from playwright.sync_api import sync_playwright
 
+        page_format, margins = _page_format_for_pdf(model) if model else ("A4", {"top": "0", "right": "0", "bottom": "0", "left": "0"})
+        landscape = bool(model and model.document_format.orientation == "landscape")
         with sync_playwright() as p:
             browser = p.chromium.launch()
             page = browser.new_page()
             page.set_content(html_content, wait_until="networkidle")
-            page.pdf(path=str(out_path), format="A4", print_background=True)
+            page.emulate_media(media="print")
+            page.pdf(
+                path=str(out_path),
+                format=page_format,
+                landscape=landscape,
+                print_background=True,
+                prefer_css_page_size=True,
+                margin=margins,
+            )
             browser.close()
         return out_path.exists() and out_path.stat().st_size > 1000
     except Exception:
         return False
 
 
-def _render_pdf_via_chromium_cli(html_content: str, out_path: Path) -> bool:
+def _render_pdf_via_chromium_cli(html_content: str, out_path: Path, model: ReportDocumentModel | None = None) -> bool:
     exe = _find_chromium_binary()
     if not exe:
         return False
@@ -422,21 +451,26 @@ def _render_pdf_via_chromium_cli(html_content: str, out_path: Path) -> bool:
         tmp = Path(tmpdir)
         html_file = tmp / "report.html"
         profile_dir = tmp / "profile"
+        # Chromium print respects @page size/margins from the shared HTML CSS.
         html_file.write_text(html_content, encoding="utf-8")
         try:
+            cmd = [
+                exe,
+                "--headless=new",
+                "--no-sandbox",
+                "--disable-gpu",
+                f"--user-data-dir={profile_dir}",
+                "--no-pdf-header-footer",
+                "--print-to-pdf-no-header",
+                f"--print-to-pdf={out_path}",
+                html_file.as_uri(),
+            ]
+            if model and model.document_format.orientation == "landscape":
+                cmd.insert(-1, "--landscape")
             subprocess.run(
-                [
-                    exe,
-                    "--headless=new",
-                    "--no-sandbox",
-                    "--disable-gpu",
-                    f"--user-data-dir={profile_dir}",
-                    "--no-pdf-header-footer",
-                    f"--print-to-pdf={out_path}",
-                    html_file.as_uri(),
-                ],
+                cmd,
                 capture_output=True,
-                timeout=30,
+                timeout=45,
                 check=False,
             )
             return out_path.exists() and out_path.stat().st_size > 1000
@@ -445,7 +479,17 @@ def _render_pdf_via_chromium_cli(html_content: str, out_path: Path) -> bool:
 
 
 class _NumberedCanvas(canvas.Canvas):
-    def __init__(self, *args, institution_name="", header_text="", footer_text="", margin_in=1, show_page_numbers=True, **kwargs):
+    def __init__(
+        self,
+        *args,
+        institution_name="",
+        header_text="",
+        footer_text="",
+        margin_in=1,
+        show_page_numbers=True,
+        header_font="Times-Roman",
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self._saved_page_states = []
         self._inst = institution_name
@@ -453,6 +497,7 @@ class _NumberedCanvas(canvas.Canvas):
         self._ftr = footer_text
         self._margin = margin_in * inch
         self._show_page_numbers = show_page_numbers
+        self._header_font = header_font
 
     def showPage(self):
         self._saved_page_states.append(dict(self.__dict__))
@@ -471,11 +516,14 @@ class _NumberedCanvas(canvas.Canvas):
         width, height = self._pagesize
         margin = self._margin
         self.saveState()
-        self.setFont("Times-Roman", 9)
+        try:
+            self.setFont(self._header_font, 9)
+        except Exception:
+            self.setFont("Times-Roman", 9)
         self.setFillColor(colors.HexColor("#64748B"))
         if page_num > 1:
-            self.drawCentredString(width / 2, height - margin + 10, (self._inst or self._hdr)[:80])
-        self.drawCentredString(width / 2, margin - 18, self._ftr[:80])
+            self.drawCentredString(width / 2, height - margin + 10, normalize_pdf_text((self._inst or self._hdr)[:80]))
+        self.drawCentredString(width / 2, margin - 18, normalize_pdf_text(self._ftr[:80]))
         if self._show_page_numbers:
             self.drawRightString(width - margin, margin - 18, f"Page {page_num} of {total_pages}")
         self.restoreState()
@@ -492,44 +540,110 @@ def _render_pdf_via_reportlab(
     styles = getSampleStyleSheet()
     fmt = model.document_format
     primary_hex = fmt.accent_color or model.branding.primary_color or "#1E3A5F"
+    accent_hex = model.branding.accent_color or "#2B6CB0"
     primary_col = colors.HexColor(primary_hex)
     page_width_in = 8.27 if fmt.page_size != "Letter" else 8.5
     if fmt.orientation == "landscape":
         page_width_in = 11.69 if fmt.page_size != "Letter" else 11.0
     usable_in = max(4.2, page_width_in - fmt.margin_left_in - fmt.margin_right_in)
-    serif = fmt.font_family.lower() not in {"arial", "calibri"}
-    body_font = "Times-Roman" if serif else "Helvetica"
-    bold_font = "Times-Bold" if serif else "Helvetica-Bold"
+    fonts = reportlab_font_names(fmt.font_family)
+    sans = reportlab_font_names("Arial")
+    body_font = fonts["regular"]
+    bold_font = fonts["bold"]
     align_map = {"left": TA_LEFT, "center": TA_CENTER, "right": TA_RIGHT, "justify": TA_JUSTIFY}
     body_align = align_map.get(fmt.body_align, TA_JUSTIFY)
     title_align = align_map.get(fmt.title_align, TA_CENTER)
+    body_leading = max(fmt.font_size_pt * fmt.line_spacing, fmt.font_size_pt + 2)
 
-    title_style = ParagraphStyle("ESTitle", parent=styles["Title"], fontName=bold_font, fontSize=fmt.title_size_pt, leading=fmt.title_size_pt + 4, textColor=primary_col, alignment=title_align, spaceAfter=6)
-    subtitle_style = ParagraphStyle("ESSub", parent=styles["Normal"], fontName=body_font, fontSize=fmt.font_size_pt, textColor=colors.HexColor("#4A5568"), alignment=title_align, spaceAfter=14)
-    h2_style = ParagraphStyle("ESH2", parent=styles["Heading2"], fontName=bold_font, fontSize=fmt.heading1_size_pt, leading=fmt.heading1_size_pt + 3, textColor=primary_col, spaceBefore=12, spaceAfter=6, keepWithNext=True)
-    h3_style = ParagraphStyle("ESH3", parent=styles["Heading3"], fontName=bold_font, fontSize=fmt.heading2_size_pt, leading=fmt.heading2_size_pt + 3, textColor=primary_col, spaceBefore=8, spaceAfter=4, keepWithNext=True)
-    body_style = ParagraphStyle("ESBody", parent=styles["Normal"], fontName=body_font, fontSize=fmt.font_size_pt, leading=fmt.font_size_pt * fmt.line_spacing, alignment=body_align, textColor=colors.HexColor(fmt.text_color or "#1e293b"), spaceAfter=fmt.space_after_pt)
+    title_style = ParagraphStyle(
+        "ESTitle",
+        parent=styles["Title"],
+        fontName=bold_font,
+        fontSize=fmt.title_size_pt,
+        leading=fmt.title_size_pt + 4,
+        textColor=primary_col,
+        alignment=title_align,
+        spaceAfter=6,
+    )
+    subtitle_style = ParagraphStyle(
+        "ESSub",
+        parent=styles["Normal"],
+        fontName=sans["regular"],
+        fontSize=max(10, fmt.font_size_pt - 1),
+        leading=max(10, fmt.font_size_pt - 1) + 3,
+        textColor=colors.HexColor("#4A5568"),
+        alignment=title_align,
+        spaceAfter=14,
+    )
+    h2_style = ParagraphStyle(
+        "ESH2",
+        parent=styles["Heading2"],
+        fontName=bold_font,
+        fontSize=fmt.heading1_size_pt,
+        leading=fmt.heading1_size_pt + 3,
+        textColor=primary_col,
+        spaceBefore=12,
+        spaceAfter=6,
+        keepWithNext=True,
+    )
+    h3_style = ParagraphStyle(
+        "ESH3",
+        parent=styles["Heading3"],
+        fontName=bold_font,
+        fontSize=fmt.heading2_size_pt,
+        leading=fmt.heading2_size_pt + 3,
+        textColor=primary_col,
+        spaceBefore=8,
+        spaceAfter=4,
+        keepWithNext=True,
+    )
+    body_style = ParagraphStyle(
+        "ESBody",
+        parent=styles["Normal"],
+        fontName=body_font,
+        fontSize=fmt.font_size_pt,
+        leading=body_leading,
+        alignment=body_align,
+        textColor=colors.HexColor(fmt.text_color or "#1e293b"),
+        spaceAfter=fmt.space_after_pt,
+    )
     list_style = ParagraphStyle("ESList", parent=body_style, leftIndent=16, spaceAfter=4)
-    cell_style = ParagraphStyle("ESCell", parent=styles["Normal"], fontName="Helvetica", fontSize=9, leading=12)
-    cite_style = ParagraphStyle("ESCite", parent=styles["Normal"], fontName="Helvetica", fontSize=8.5, textColor=colors.HexColor("#475569"), spaceAfter=10)
-    warn_style = ParagraphStyle("ESWarn", parent=styles["Normal"], fontName="Helvetica", fontSize=9.5, textColor=colors.HexColor("#92400E"), backColor=colors.HexColor("#FEF3C7"), borderPadding=6, spaceAfter=12)
+    cell_style = ParagraphStyle("ESCell", parent=styles["Normal"], fontName=sans["regular"], fontSize=9, leading=12)
+    cell_header_style = ParagraphStyle("ESCellH", parent=cell_style, fontName=sans["bold"], textColor=colors.white)
+    cite_style = ParagraphStyle("ESCite", parent=styles["Normal"], fontName=sans["regular"], fontSize=8.5, textColor=colors.HexColor("#475569"), spaceAfter=10)
+    warn_style = ParagraphStyle(
+        "ESWarn",
+        parent=styles["Normal"],
+        fontName=sans["bold"],
+        fontSize=9.5,
+        textColor=colors.HexColor("#92400E"),
+        backColor=colors.HexColor("#FEF3C7"),
+        borderPadding=6,
+        spaceAfter=12,
+    )
+    inst_style = ParagraphStyle("ESInst", fontName=sans["bold"], fontSize=10, textColor=primary_col, spaceAfter=4)
 
     story: list[Any] = []
-    story.append(Paragraph(f"<b>{html_lib.escape(model.branding.institution_name.upper())}</b>", ParagraphStyle("ESInst", fontName="Helvetica-Bold", fontSize=10, textColor=primary_col, spaceAfter=4)))
-    story.append(Paragraph(html_lib.escape(model.branding.header_text), cite_style))
+    story.append(Paragraph(html_lib.escape(normalize_pdf_text(model.branding.institution_name.upper())), inst_style))
+    story.append(Paragraph(html_lib.escape(normalize_pdf_text(model.branding.header_text)), cite_style))
     if model.mock_banner:
-        story.append(Paragraph(f"<b>NOTICE: {html_lib.escape(model.mock_banner)}</b>", warn_style))
+        story.append(Paragraph(f"<b>NOTICE: {html_lib.escape(normalize_pdf_text(model.mock_banner))}</b>", warn_style))
     elif not is_final:
-        story.append(Paragraph("<b>DRAFT REPORT</b> — Pending final coordinator approval.", cite_style))
+        story.append(Paragraph("<b>DRAFT REPORT</b> - Pending final coordinator approval.", cite_style))
 
-    story.append(Paragraph(html_lib.escape(model.title), title_style))
-    story.append(Paragraph(html_lib.escape(model.subtitle), subtitle_style))
+    story.append(Paragraph(html_lib.escape(normalize_pdf_text(model.title)), title_style))
+    story.append(Paragraph(html_lib.escape(normalize_pdf_text(model.subtitle)), subtitle_style))
 
     clean_meta = [r for r in model.metadata_table if "[not provided" not in str(r.get("value", "")).lower()]
     if clean_meta:
         story.append(Paragraph("Verified Event Metadata", h2_style))
-        data = [["Metadata Field", "Verified Value"]] + [
-            [Paragraph(html_lib.escape(r.get("field", "")), cell_style), Paragraph(html_lib.escape(sanitize_missing_placeholders(r.get("value", ""), is_final=True)), cell_style)]
+        data = [
+            [Paragraph("Metadata Field", cell_header_style), Paragraph("Verified Value", cell_header_style)]
+        ] + [
+            [
+                Paragraph(html_lib.escape(normalize_pdf_text(r.get("field", ""))), cell_style),
+                Paragraph(html_lib.escape(normalize_pdf_text(sanitize_missing_placeholders(r.get("value", ""), is_final=True))), cell_style),
+            ]
             for r in clean_meta
         ]
         t = Table(data, colWidths=[usable_in * 0.32 * inch, usable_in * 0.68 * inch], repeatRows=1)
@@ -538,10 +652,12 @@ def _render_pdf_via_reportlab(
                 [
                     ("BACKGROUND", (0, 0), (-1, 0), primary_col),
                     ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTNAME", (0, 0), (-1, 0), sans["bold"]),
                     ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
                     ("VALIGN", (0, 0), (-1, -1), "TOP"),
                     ("PADDING", (0, 0), (-1, -1), 6),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
                 ]
             )
         )
@@ -550,25 +666,58 @@ def _render_pdf_via_reportlab(
     story.append(PageBreak())
 
     for sec in model.sections:
-        sec_flow: list[Any] = [Paragraph(html_lib.escape(sec.title), h2_style)]
+        sec_flow: list[Any] = [Paragraph(html_lib.escape(normalize_pdf_text(sec.title)), h2_style)]
         cleaned = clean_report_text(sec.content, name_to_num, is_final=is_final)
         for blk in parse_markdown_blocks(cleaned):
             btype = blk["type"]
             if btype == "heading":
-                sec_flow.append(Paragraph(_inline_md_to_rl_xml(blk["text"]), h3_style))
+                sec_flow.append(Paragraph(_inline_md_to_rl_xml(blk["text"], accent_hex), h3_style))
             elif btype == "ul":
                 for item in blk["items"]:
-                    sec_flow.append(Paragraph(f"• {_inline_md_to_rl_xml(item)}", list_style))
+                    sec_flow.append(Paragraph(f"• {_inline_md_to_rl_xml(item, accent_hex)}", list_style))
             elif btype == "ol":
                 for idx, item in enumerate(blk["items"], start=1):
-                    sec_flow.append(Paragraph(f"{idx}. {_inline_md_to_rl_xml(item)}", list_style))
+                    sec_flow.append(Paragraph(f"{idx}. {_inline_md_to_rl_xml(item, accent_hex)}", list_style))
+            elif btype == "table":
+                headers = blk.get("headers") or []
+                rows = blk.get("rows") or []
+                if headers:
+                    tdata = [
+                        [Paragraph(html_lib.escape(normalize_pdf_text(str(h))), cell_header_style) for h in headers]
+                    ] + [
+                        [Paragraph(html_lib.escape(normalize_pdf_text(str(c))), cell_style) for c in row]
+                        for row in rows
+                    ]
+                    col_w = (usable_in * inch) / max(1, len(headers))
+                    md_tbl = Table(tdata, colWidths=[col_w] * len(headers), repeatRows=1)
+                    md_tbl.setStyle(
+                        TableStyle(
+                            [
+                                ("BACKGROUND", (0, 0), (-1, 0), primary_col),
+                                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                                ("FONTNAME", (0, 0), (-1, 0), sans["bold"]),
+                                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+                                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                ("PADDING", (0, 0), (-1, -1), 5),
+                            ]
+                        )
+                    )
+                    sec_flow.append(Spacer(1, 4))
+                    sec_flow.append(KeepTogether([md_tbl]))
+                    sec_flow.append(Spacer(1, 8))
             else:
-                sec_flow.append(Paragraph(_inline_md_to_rl_xml(blk["text"]), body_style))
+                sec_flow.append(Paragraph(_inline_md_to_rl_xml(blk.get("text", ""), accent_hex), body_style))
 
         if sec.table_data and sec.table_data.get("headers"):
             headers = sec.table_data["headers"]
             rows = sec.table_data.get("rows", [])
-            tdata = [headers] + [[Paragraph(html_lib.escape(str(c)), cell_style) for c in r] for r in rows]
+            tdata = [
+                [Paragraph(html_lib.escape(normalize_pdf_text(str(h))), cell_header_style) for h in headers]
+            ] + [
+                [Paragraph(html_lib.escape(normalize_pdf_text(str(c))), cell_style) for c in r]
+                for r in rows
+            ]
             col_w = (usable_in * inch) / max(1, len(headers))
             tbl = Table(tdata, colWidths=[col_w] * len(headers), repeatRows=1)
             tbl.setStyle(
@@ -576,7 +725,7 @@ def _render_pdf_via_reportlab(
                     [
                         ("BACKGROUND", (0, 0), (-1, 0), primary_col),
                         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                        ("FONTNAME", (0, 0), (-1, 0), sans["bold"]),
                         ("FONTSIZE", (0, 0), (-1, 0), 9),
                         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
                         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
@@ -586,7 +735,7 @@ def _render_pdf_via_reportlab(
                 )
             )
             sec_flow.append(Spacer(1, 4))
-            sec_flow.append(tbl)
+            sec_flow.append(KeepTogether([tbl]))
             sec_flow.append(Spacer(1, 8))
 
         chart_file = _resolve_asset_path(sec.chart_path)
@@ -596,31 +745,54 @@ def _render_pdf_via_reportlab(
         for img_rel in sec.image_paths:
             img_file = _resolve_asset_path(img_rel)
             if img_file:
-                sec_flow.append(KeepTogether([_scaled_rl_image(img_file, min(4.2, usable_in - 0.15), 2.6), Paragraph(f"Photo Evidence: {html_lib.escape(img_file.name)}", cite_style)]))
+                sec_flow.append(
+                    KeepTogether(
+                        [
+                            _scaled_rl_image(img_file, min(4.2, usable_in - 0.15), 2.6),
+                            Paragraph(f"Photo Evidence: {html_lib.escape(img_file.name)}", cite_style),
+                        ]
+                    )
+                )
 
         story.extend(sec_flow)
 
     if ref_index:
         story.append(Paragraph("Source References", h2_style))
-        sdata = [["Ref", "Source Document", "Type", "Pages / Rows"]] + [
-            [f"[{s['num']}]", Paragraph(html_lib.escape(s["filename"]), cell_style), s["category"].title(), Paragraph(html_lib.escape(s["locators"]), cell_style)]
+        sdata = [
+            [
+                Paragraph("Ref", cell_header_style),
+                Paragraph("Source Document", cell_header_style),
+                Paragraph("Type", cell_header_style),
+                Paragraph("Pages / Rows", cell_header_style),
+            ]
+        ] + [
+            [
+                Paragraph(f"[{s['num']}]", cell_style),
+                Paragraph(html_lib.escape(normalize_pdf_text(s["filename"])), cell_style),
+                Paragraph(html_lib.escape(normalize_pdf_text(s["category"].title())), cell_style),
+                Paragraph(html_lib.escape(normalize_pdf_text(s["locators"])), cell_style),
+            ]
             for s in ref_index
         ]
         source_scale = usable_in / 6.7
-        stbl = Table(sdata, colWidths=[0.5 * source_scale * inch, 2.4 * source_scale * inch, 1.3 * source_scale * inch, 2.5 * source_scale * inch], repeatRows=1)
+        stbl = Table(
+            sdata,
+            colWidths=[0.5 * source_scale * inch, 2.4 * source_scale * inch, 1.3 * source_scale * inch, 2.5 * source_scale * inch],
+            repeatRows=1,
+        )
         stbl.setStyle(
             TableStyle(
                 [
                     ("BACKGROUND", (0, 0), (-1, 0), primary_col),
                     ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTNAME", (0, 0), (-1, 0), sans["bold"]),
                     ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
                     ("VALIGN", (0, 0), (-1, -1), "TOP"),
                     ("PADDING", (0, 0), (-1, -1), 5),
                 ]
             )
         )
-        story.append(stbl)
+        story.append(KeepTogether([stbl]))
 
     story.append(Spacer(1, 18))
     sig_data = [
@@ -654,6 +826,7 @@ def _render_pdf_via_reportlab(
             footer_text=fmt.footer_text or model.branding.footer_text,
             margin_in=fmt.margin_bottom_in,
             show_page_numbers=fmt.show_page_numbers,
+            header_font=sans["regular"],
             **kwargs,
         ),
     )
@@ -675,10 +848,13 @@ def export_report_pdf(report_id: str, include_audit_appendix: bool = False) -> P
         report_status=report_status,
         include_audit_appendix=include_audit_appendix,
     )
-    if _render_pdf_via_playwright(html_content, out_path):
+    # Prefer the shared HTML/CSS pipeline when a browser engine is available.
+    if _render_pdf_via_playwright(html_content, out_path, model=model):
         return out_path
-    if _render_pdf_via_chromium_cli(html_content, out_path):
+    if _render_pdf_via_chromium_cli(html_content, out_path, model=model):
         return out_path
+    # Production Docker/Render Free has no Chromium; ReportLab uses the same
+    # Format Studio settings and the bundled Unicode Liberation fonts.
     _render_pdf_via_reportlab(model, out_path, report_status=report_status)
     return out_path
 

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ..config import settings
 from ..models import ReportDocumentModel
+from .report_fonts import css_family_name, display_font_name, font_face_css
 from .report_formatter import (
     build_source_reference_index,
     clean_report_text,
@@ -51,11 +52,18 @@ def render_report_html(
     fmt = model.document_format
     primary = fmt.accent_color or b.primary_color or "#1E3A5F"
     accent = b.accent_color or "#2B6CB0"
-    font_family = fmt.font_family or "Times New Roman"
-    sans_stack = "'Inter', 'Segoe UI', Arial, sans-serif"
-    body_font = f"'{_css_str(font_family)}', Georgia, 'Times New Roman', serif"
-    if font_family.lower() in {"arial", "calibri"}:
-        body_font = f"'{_css_str(font_family)}', 'Segoe UI', Arial, sans-serif"
+    font_family = display_font_name(fmt.font_family)
+    embedded_body = css_family_name(font_family)
+    embedded_sans = css_family_name("Arial")
+    # Prefer the bundled Liberation family first so Chromium PDF export embeds
+    # the same Unicode faces ReportLab uses (no silent OS font substitution).
+    # Format Studio labels remain as secondary names for browser/CSS fallbacks.
+    sans_stack = f"'{_css_str(embedded_sans)}', Arial, 'Segoe UI', sans-serif"
+    if font_family.lower() in {"arial", "calibri", "helvetica"}:
+        body_font = f"'{_css_str(embedded_sans)}', '{_css_str(font_family)}', Arial, 'Segoe UI', sans-serif"
+    else:
+        body_font = f"'{_css_str(embedded_body)}', '{_css_str(font_family)}', Georgia, 'Times New Roman', serif"
+    font_faces = font_face_css(font_family, include_sans=True)
     is_final = report_status == "final"
     page_w, page_h = ("210mm", "297mm") if fmt.page_size != "Letter" else ("215.9mm", "279.4mm")
     if fmt.orientation == "landscape":
@@ -184,6 +192,7 @@ def render_report_html(
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{_esc(model.title)}</title>
   <style>
+{font_faces}
     @page {{
       size: {page_name};
       margin: {mt} {mr} {mb} {ml};
@@ -207,6 +216,7 @@ def render_report_html(
       }}
     }}
     @page :first {{
+      @top-center {{ content: none; }}
       @top-left {{ content: none; }}
       @top-right {{ content: none; }}
     }}
@@ -223,6 +233,7 @@ def render_report_html(
       color: {fmt.text_color};
       text-align: {fmt.body_align};
       background: #ffffff;
+      -webkit-font-smoothing: antialiased;
     }}
     @media screen {{
       body {{
@@ -253,6 +264,9 @@ def render_report_html(
       .cover-page {{
         page-break-after: always;
         padding-top: 8mm;
+      }}
+      .report-section {{
+        page-break-inside: avoid;
       }}
     }}
     .cover-bar {{
@@ -287,17 +301,6 @@ def render_report_html(
       color: {primary};
       margin: 0 0 8px;
       text-align: {fmt.title_align};
-    }}
-    .report-section p {{
-      margin: 0 0 {fmt.space_after_pt}pt;
-    }}
-    .report-section h2 {{
-      font-size: {fmt.heading1_size_pt}pt;
-      color: {primary};
-    }}
-    .report-section h3 {{
-      font-size: {fmt.heading2_size_pt}pt;
-      color: {primary};
     }}
     p.cover-sub {{
       font-family: {sans_stack};
@@ -349,27 +352,28 @@ def render_report_html(
       background: #ffffff;
     }}
     .report-section {{
-      margin-bottom: 20px;
+      margin-bottom: 16px;
     }}
     .report-section h2 {{
-      font-size: 13.5pt;
+      font-size: {fmt.heading1_size_pt}pt;
       color: {primary};
       border-bottom: 1.5px solid {accent};
       padding-bottom: 4px;
-      margin: 18px 0 10px;
+      margin: 16px 0 8px;
       page-break-after: avoid;
       break-after: avoid;
     }}
+    .report-section h3,
     .md-subhead {{
       font-family: {sans_stack};
-      font-size: 11pt;
+      font-size: {fmt.heading2_size_pt}pt;
       font-weight: 700;
       color: {primary};
       margin: 12px 0 6px;
       page-break-after: avoid;
     }}
     .report-section p {{
-      margin: 0 0 9px;
+      margin: 0 0 {fmt.space_after_pt}pt;
       text-align: inherit;
       orphans: 3;
       widows: 3;
@@ -388,6 +392,8 @@ def render_report_html(
       font-weight: 600;
       color: {accent};
       margin-left: 1px;
+      vertical-align: super;
+      line-height: 0;
     }}
     table.data-table {{
       width: 100%;
@@ -396,6 +402,7 @@ def render_report_html(
       font-family: {sans_stack};
       font-size: 9pt;
       break-inside: avoid;
+      page-break-inside: avoid;
     }}
     table.data-table thead th {{
       background: {primary};
@@ -424,6 +431,7 @@ def render_report_html(
       border-radius: 6px;
       text-align: center;
       break-inside: avoid;
+      page-break-inside: avoid;
     }}
     .figure-box img {{
       max-width: 100%;
